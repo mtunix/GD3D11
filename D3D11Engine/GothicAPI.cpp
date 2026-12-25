@@ -758,7 +758,7 @@ void GothicAPI::OnGameStart() {
 
     SkyRenderer = std::make_unique<GSky>();
     SkyRenderer->InitSky();
-    LoadSkySettings( SkyRenderer->GetAtmoshpereSettings(), MENU_SETTINGS_FILE );   // so saving in the main menu keeps them
+    LoadRendererWorldSettings( RendererState.RendererSettings, MENU_SETTINGS_FILE );   // so saving in the main menu keeps them
 
     Inventory = std::make_unique<GInventory>();
 
@@ -1855,10 +1855,6 @@ void GothicAPI::LoadRendererWorldSettings( GothicRendererSettings& s )
 
 void GothicAPI::LoadRendererWorldSettings( GothicRendererSettings& s, const char* iniFile ) {
     if ( !Toolbox::FileExists( iniFile ) ) {
-        return;
-    }
-    
-    if ( !LoadedWorldInfo || LoadedWorldInfo->WorldName.empty() ) {
         return;
     }
 

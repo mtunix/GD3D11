@@ -356,7 +356,7 @@ void PointLightSlotSelector::BuildCandidates( std::vector<Candidate>& out ) {
         // Out of the world (oCWorld::DisableVob): in no leaf, lights nothing - no candidate, so its slot goes.
         if ( !info->InWorld ) continue;
 
-        const XMFLOAT3 pos = info->Vob->GetPositionWorld();
+        const XMFLOAT3 pos = info->GetLightPosition();
         const float distSq = XMVectorGetX( XMVector3LengthSq( XMVectorSubtract( XMLoadFloat3( &pos ), camPos ) ) );
         if ( distSq > releaseSq ) continue;
 

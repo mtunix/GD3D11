@@ -327,6 +327,11 @@ void ShaderRegistry::Build() {
 		list.push_back( {"NORMAL_MAP_MODE", sNums[std::clamp<size_t>(s.AllowNormalmaps, 1, 2)]} );
     };
 
+    Shaders.push_back( ShaderInfo::make<PShaderID::PS_PFX_VolumetricSun>( "PS_PFX_VolumetricSun.hlsl" )
+        .with_macros( shadowMacroBuilder )
+        .with_category( ShaderCategory::LightsAndShadows ) );
+    Shaders.push_back( ShaderInfo::make<PShaderID::PS_PFX_VolumetricSunComposite>( "PS_PFX_VolumetricSunComposite.hlsl" ) );
+
     Shaders.push_back( ShaderInfo::make<PShaderID::PS_DS_AtmosphericScattering>( "PS_DS_AtmosphericScattering.hlsl" )
         .with_macros( shadowMacroBuilder )
         .with_category( ShaderCategory::LightsAndShadows ) );

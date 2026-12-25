@@ -1046,6 +1046,8 @@ struct GothicRendererSettings {
         RainSceneWettness = 0.0f;
         RainWetLightReflections = 1.0f;
         RainSunLightStrength = 0.50f;
+        VolumetricSun = 0.0f;
+        VolumetricLights = 0.0f;
         RainFogColor = XMFLOAT3( 0.28f, 0.28f, 0.28f );
         RainFogDensity = 0.00050f;
 
@@ -1662,6 +1664,8 @@ struct GothicRendererSettings {
     float RainWetLightReflections;
 
     float RainSunLightStrength;
+    float VolumetricSun;      // PROTOTYPE: sun and moon shaft intensity, 0 = off
+    float VolumetricLights;   // PROTOTYPE: glow of torches, fires and spells, 0 = off
     XMFLOAT3 RainFogColor;
     float RainFogDensity;
 

@@ -12,6 +12,7 @@
 #include "D3D11_Helpers.h"
 #include "LightingResourceLog.h"
 #include "RenderToTextureBuffer.h"
+#include "zCVisual.h"
 #include "zCVobLight.h"
 #include "D3D11Effect.h"
 #include "D3D11ShadowMap.h"
@@ -573,6 +574,7 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
     EnsureBuffers( numTilesX, numTilesY );
 
     CullResult result = {};
+    LastLightCount = 0;
 
     // The single source of truth for which cubes a light owns and may sample this frame; filled by
     // DrawPointlightShadows earlier in the frame (PointLightSlotSelector::Select).
@@ -639,6 +641,30 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
         vob->DoAnimation();
 
         float4 lightColor = float4( vob->GetLightColor() );
+        // PROTOTYPE: fires jump between orange and yellow-green and by up to half their brightness, several times
+        // a second. Let the hue settle on its average, keep a third of the flicker, and dim candles: Gothic
+        // gives them the same light as an oil lamp. Spell lights (PFX) are left alone.
+        if ( const float brightness = lightColor.x * 0.299f + lightColor.y * 0.587f + lightColor.z * 0.114f;
+            settings.VolumetricLights > 0.0f && !vob->IsStatic() && !light->IsPFXVobLight && brightness > 0.001f ) {
+            constexpr float kHueEaseSeconds = 2.0f;
+            constexpr float kFlickerShare = 0.35f;
+            if ( light->SmoothHue.x < 0.0f ) light->SmoothBrightness = brightness;
+            const float ease = light->SmoothHue.x < 0.0f ? 1.0f : 1.0f - std::exp( -clampDt / kHueEaseSeconds );
+            light->SmoothHue.x += ( lightColor.x / brightness - light->SmoothHue.x ) * ease;
+            light->SmoothHue.y += ( lightColor.y / brightness - light->SmoothHue.y ) * ease;
+            light->SmoothHue.z += ( lightColor.z / brightness - light->SmoothHue.z ) * ease;
+            light->SmoothBrightness += ( brightness - light->SmoothBrightness ) * ease;
+            const float calm = std::lerp( light->SmoothBrightness, brightness, kFlickerShare );
+            lightColor.x = light->SmoothHue.x * calm;
+            lightColor.y = light->SmoothHue.y * calm;
+            lightColor.z = light->SmoothHue.z * calm;
+        }
+        if ( settings.VolumetricLights > 0.0f && light->GetFlame().IsCandle ) {
+            constexpr float kCandleShare = 0.5f;
+            lightColor.x *= kCandleShare;
+            lightColor.y *= kCandleShare;
+            lightColor.z *= kCandleShare;
+        }
         float lightRange = vob->GetLightRange();
         if ( vob->IsStatic() || light->IsIndoorVob ) {
             const bool leakingOutdoors = light->IsIndoorVob && !cameraIndoors;
@@ -648,7 +674,7 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
             else light->UnshadowedRangeScale += ( target - light->UnshadowedRangeScale ) * clampEase;
             if ( light->UnshadowedRangeScale < 0.999f ) lightRange *= light->UnshadowedRangeScale;
         }
-        float3 posWorld = vob->GetPositionWorld();
+        float3 posWorld = light->GetLightPosition();
 
         // Distance fade
         float dist;
@@ -681,7 +707,13 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
             settings.PointLightSpecularScale( vob->IsStatic() ) );
         tl.WetCoatScale = settings.PointLightWetReflectionScale( vob->IsStatic() );
         tl.FarFieldFade = farFieldActive && light->FarFieldBaked ? 1.0f : 0.0f;
-        tl.Pad = 0.0f;
+        // PROTOTYPE, volumetric glow: bit 30 = fill light, faint haze. Bit 31 = the flame is drawn beside the light,
+        // offset in cm in 3 x 10 bits.
+        tl.Pad = vob->IsStatic() ? 1u << 30 : 0u;
+        if ( const auto& flame = light->GetFlame(); !vob->IsStatic() && flame.HasGlowOffset ) {
+            const auto pack = []( float cm ) { return static_cast<uint32_t>( std::clamp( cm, -511.0f, 511.0f ) + 512.5f ); };
+            tl.Pad = 1u << 31 | pack( flame.GlowOffset.x ) | pack( flame.GlowOffset.y ) << 10 | pack( flame.GlowOffset.z ) << 20;
+        }
         tl.PositionWorld = XMFLOAT3( posWorld.x, posWorld.y, posWorld.z );
         // The range the cube was actually baked with, so the depth compare normalizes by the same far plane
         // the bake used - neither the animated range read above nor its unshadowed clamp.
@@ -700,6 +732,8 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
         SortLightsBrightestFirst( std::span( lightData, result.TiledLightCount ) );
     memcpy( mapped.pData, lightData, result.TiledLightCount * sizeof( TiledPointLight ) );
     context->Unmap( m_LightBuffer.Get(), 0 );
+
+    LastLightCount = result.TiledLightCount;
 
     // Dispatch CS_LightCulling if we have lights
     if ( result.TiledLightCount > 0 ) {

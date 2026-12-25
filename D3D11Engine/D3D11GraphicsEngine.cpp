@@ -4591,6 +4591,31 @@ XRESULT D3D11GraphicsEngine::OnStartWorldRendering() {
         } );
     }
 
+    // PROTOTYPE: volumetric light
+    if ( !FeatureLevel10Compatibility && ( rendererState.RendererSettings.VolumetricSun > 0.0f || rendererState.RendererSettings.VolumetricLights > 0.0f ) ) {
+        const INT2 layerSize( std::max( 1, ( GetResolution().x + 1 ) / 2 ), std::max( 1, ( GetResolution().y + 1 ) / 2 ) );
+        RGResourceHandle shaftHandle = RG_INVALID_HANDLE;
+        graph.AddPass( RG_PASS_NAME("Volumetric Sun"), [&]( RGBuilder& builder, RenderPass& pass ) {
+            shaftHandle = builder.CreateTexture( { static_cast<uint32_t>( layerSize.x ), static_cast<uint32_t>( layerSize.y ), DXGI_FORMAT_R16G16B16A16_FLOAT, L"VolumetricSun" } );
+            builder.Write( shaftHandle );
+            pass.m_executeCallback = [this, layerSize, shaftHandle]( const RenderGraph& graph ) {
+                if ( auto* layer = graph.GetPhysicalTexture( shaftHandle ) )
+                    GetShadowMaps()->RenderVolumetricSun( layer->GetRenderTargetView().Get(), layerSize, GetDepthBuffer()->GetShaderResView().Get() );
+            };
+        } );
+        graph.AddPass( RG_PASS_NAME("Composite Volumetric Sun"), [&]( RGBuilder& builder, RenderPass& pass ) {
+            builder.Read( shaftHandle );
+            builder.Read( backBufferHandle );
+            builder.Write( backBufferHandle );
+            pass.m_executeCallback = [this, backBufferHandle, shaftHandle]( const RenderGraph& graph ) {
+                auto* backBuffer = graph.GetPhysicalTexture( backBufferHandle );
+                auto* layer = graph.GetPhysicalTexture( shaftHandle );
+                if ( backBuffer && layer )
+                    GetShadowMaps()->CompositeVolumetricSun( backBuffer->GetRenderTargetView().Get(), layer->GetShaderResView().Get(), GetDepthBuffer()->GetShaderResView().Get() );
+            };
+        } );
+    }
+
     graph.AddPass( RG_PASS_NAME("Reset RenderTargets (Fog)"), [&]( RGBuilder& builder, RenderPass& pass ) {
         builder.Write( backBufferHandle );
         pass.m_executeCallback = [this, backBufferHandle](const RenderGraph& graph) {

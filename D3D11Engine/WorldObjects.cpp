@@ -9,6 +9,8 @@
 #include "Engine.h"
 #include "BaseGraphicsEngine.h"
 #include "zCVob.h"
+#include "zCVobLight.h"
+#include "zCVisual.h"
 #include "zCMaterial.h"
 #include "zCProgMeshProto.h"
 #include "oCVisFX.h"
@@ -273,4 +275,75 @@ XRESULT MeshInfo::Create( ExVertexStruct* vertices, unsigned int numVertices, VE
     Engine::GAPI->GetRendererState().RendererInfo.VOBVerticesDataSize += numIndices * sizeof( VERTEX_INDEX );
 
     return XR_SUCCESS;
+}
+
+namespace {
+    /** Nearest flame sprite or fire effect to pos below the given node, maxDepth levels deep. */
+    void FindFlame( const zCTree<zCVob>* first, const XMFLOAT3& pos, int maxDepth, float& best, XMFLOAT3& out ) {
+        for ( const zCTree<zCVob>* node = first; node; node = node->Next ) {
+            if ( zCVob* vob = node->Data; vob && vob->GetVisual() ) {
+                const auto type = vob->GetVisual()->GetVisualType();
+                if ( type == zCVisual::VT_DECAL || type == zCVisual::VT_PARTICLE_FX ) {
+                    const XMFLOAT3 p = vob->GetPositionWorld();
+                    const float dist = XMVectorGetX( XMVector3Length( XMLoadFloat3( &p ) - XMLoadFloat3( &pos ) ) );
+                    if ( dist < best ) { best = dist; out = p; }
+                }
+            }
+            if ( maxDepth > 0 && node->FirstChild ) FindFlame( node->FirstChild, pos, maxDepth - 1, best, out );
+        }
+    }
+}
+
+const VobLightInfo::FlameInfo& VobLightInfo::GetFlame() const {
+    if ( Flame.Resolved ) return Flame;
+    FlameInfo info;
+    const zCTree<zCVob>* node = Vob ? Vob->GetVobTreeNode() : nullptr;
+    if ( node && node->Parent && !IsPFXVobLight ) {
+        const XMFLOAT3 pos = Vob->GetPositionWorld();
+        zCVob* holder = node->Parent->Data;
+        const std::string_view holderName = holder && holder->GetVisual() ? holder->GetVisual()->GetObjectName() : "";
+        const bool levelMesh = !holder || holderName.empty() || holderName.find( "_PART_" ) != std::string_view::npos;
+        // Only the small lights: the ones reaching further light the room, not the candle
+        info.IsCandle = holderName.find( "CANDLE" ) != std::string_view::npos && Vob->GetLightRange() <= 400.0f;
+
+        XMFLOAT3 flame = pos;
+        bool found = false;
+        if ( holder && holder->GetVisual() && holder->GetVisual()->GetVisualType() == zCVisual::VT_DECAL ) {
+            flame = holder->GetPositionWorld();   // street lamps: the light hangs on the flame sprite itself
+            found = true;
+        } else if ( info.IsCandle || !Vob->IsStatic() ) {
+            float best = levelMesh ? 130.0f : 250.0f;
+            const float limit = best;
+            FindFlame( node->Parent->FirstChild, pos, levelMesh ? 1 : 0, best, flame );
+            found = best < limit;
+            if ( !found && holderName.find( "LAMP" ) != std::string_view::npos ) {   // oil lamps have no flame
+                const zTBBox3D box = holder->GetBBox();
+                flame = XMFLOAT3( ( box.Min.x + box.Max.x ) * 0.5f, ( box.Min.y + box.Max.y ) * 0.5f, ( box.Min.z + box.Max.z ) * 0.5f );
+                found = true;
+            }
+        }
+        const XMFLOAT3 offset( flame.x - pos.x, flame.y - pos.y, flame.z - pos.z );
+        if ( found && fabsf( offset.x ) < 500.0f && fabsf( offset.y ) < 500.0f && fabsf( offset.z ) < 500.0f ) {
+            if ( info.IsCandle ) {
+                constexpr float kAboveFlame = 12.0f;   // so the candle does not shadow the room
+                info.LightShift = XMFLOAT3( offset.x, offset.y + kAboveFlame, offset.z );
+                info.GlowOffset = XMFLOAT3( 0.0f, -kAboveFlame, 0.0f );
+            } else {
+                info.GlowOffset = offset;
+            }
+            info.HasGlowOffset = true;
+        }
+    }
+    info.Resolved = true;
+    Flame = info;
+    return Flame;
+}
+
+XMFLOAT3 VobLightInfo::GetLightPosition() const {
+    XMFLOAT3 pos = Vob->GetPositionWorld();
+    if ( Engine::GAPI->GetRendererState().RendererSettings.VolumetricLights > 0.0f ) {
+        const XMFLOAT3& shift = GetFlame().LightShift;
+        pos.x += shift.x; pos.y += shift.y; pos.z += shift.z;
+    }
+    return pos;
 }

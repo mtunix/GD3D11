@@ -427,6 +427,97 @@ void D3D11ShadowMap::Resize( int size ) {
     m_ForceFullCascadeUpdate = true;
 }
 
+static DS_ScreenQuadConstantBuffer s_VolumetricScreenQuad = {};   // PROTOTYPE: this frame's sun constants
+
+static void DrawVolumetricSunPass( D3D11GraphicsEngine* engine, ID3D11RenderTargetView* rtv, INT2 size, bool additive ) {
+    auto& context = engine->GetContext();
+    D3D11_VIEWPORT vp = {};
+    vp.Width = static_cast<float>( size.x );
+    vp.Height = static_cast<float>( size.y );
+    vp.MaxDepth = 1.0f;
+    context->RSSetViewports( 1, &vp );
+    auto& state = Engine::GAPI->GetRendererState();
+    state.RasterizerState.SetDefault();
+    state.RasterizerState.CullMode = GothicRasterizerStateInfo::CM_CULL_NONE;
+    state.RasterizerState.SetDirty();
+    state.BlendState.SetDefault();
+    if ( additive ) {
+        state.BlendState.SetAdditiveBlending();
+        state.BlendState.SrcBlend = GothicBlendStateInfo::BF_ONE;
+        state.BlendState.SrcBlendAlpha = GothicBlendStateInfo::BF_ZERO;
+        state.BlendState.DestBlendAlpha = GothicBlendStateInfo::BF_ONE;
+    }
+    state.BlendState.SetDirty();
+    state.DepthState.DepthBufferCompareFunc = GothicDepthBufferStateInfo::CF_COMPARISON_ALWAYS;
+    state.DepthState.DepthWriteEnabled = false;
+    state.DepthState.SetDirty();
+    engine->GetPfxRenderer()->DrawFullScreenQuad();
+    ID3D11ShaderResourceView* nullSRVs[4] = {};
+    context->PSSetShaderResources( 0, 4, nullSRVs );
+    ID3D11RenderTargetView* nullRTV = nullptr;
+    context->OMSetRenderTargets( 1, &nullRTV, nullptr );
+    state.BlendState.SetDefault();
+    state.BlendState.SetDirty();
+    state.DepthState.DepthBufferCompareFunc = GothicDepthBufferStateInfo::DEFAULT_DEPTH_COMP_STATE;
+    state.DepthState.DepthWriteEnabled = true;
+    state.DepthState.SetDirty();
+}
+
+void D3D11ShadowMap::RenderVolumetricSun( ID3D11RenderTargetView* layerRTV, INT2 layerSize, ID3D11ShaderResourceView* sceneDepth ) {
+    auto engine = reinterpret_cast<D3D11GraphicsEngine*>( Engine::GraphicsEngine );
+    engine->SetActiveVertexShader( VShaderID::VS_PFX );
+    engine->SetActivePixelShader( PShaderID::PS_PFX_VolumetricSun );
+    engine->GetActiveVS()->Apply();
+    auto ps = engine->GetActivePS();
+    ps->Apply();
+    GSky* sky = Engine::GAPI->GetSky();
+    const auto& settings = Engine::GAPI->GetRendererState().RendererSettings;
+    const bool outdoor = Engine::GAPI->GetLoadedWorldInfo()->BspTree->GetBspTreeMode() == zBSP_MODE_OUTDOOR;
+    const bool pointLights = m_TiledDeferred && settings.EnableTiledLighting && settings.VolumetricLights > 0.0f;
+    struct {
+        float Intensity, PointIntensity;
+        uint32_t LightCount, NumTilesX;
+        float ClusterNearZ, ClusterFarZ;
+        float Pad[2];
+    } params = {};
+    params.Intensity = outdoor ? settings.VolumetricSun : 0.0f;
+    params.PointIntensity = settings.VolumetricLights;
+    params.LightCount = pointLights ? m_TiledDeferred->LastLightCount : 0;
+    params.NumTilesX = ( engine->GetResolution().x + CLUSTER_TILE_SIZE - 1 ) / CLUSTER_TILE_SIZE;
+    params.ClusterNearZ = Engine::GAPI->GetNearPlane();
+    params.ClusterFarZ = std::max( CLUSTER_MIN_FAR_Z, settings.VisualFXDrawRadius );
+    ps->UpdateBuffer( "DS_ScreenQuadConstantBuffer", &s_VolumetricScreenQuad, sizeof( s_VolumetricScreenQuad ) );
+    ps->UpdateBuffer( "Atmosphere", &sky->GetAtmosphereCB(), sizeof( sky->GetAtmosphereCB() ) );
+    ps->UpdateBuffer( "VolumetricSunCB", &params, sizeof( params ) );
+    m_context->OMSetRenderTargets( 1, &layerRTV, nullptr );
+    m_context->PSSetShaderResources( 2, 1, &sceneDepth );
+    BindToPixelShader( m_context.Get(), TX_ShadowmapArray );
+    BindSampler( m_context.Get(), 2 );
+
+    ID3D11ShaderResourceView* previous[4] = {};
+    m_context->PSGetShaderResources( 10, 4, previous );
+    if ( params.LightCount > 0 ) {
+        ID3D11ShaderResourceView* lightSRVs[4] = { m_TiledDeferred->GetLightBufferSRV(), m_TiledDeferred->GetLightGridSRV(),
+            m_TiledDeferred->GetShadowDynCubeArraySRV(), m_TiledDeferred->GetShadowStaticCubeArraySRV() };
+        m_context->PSSetShaderResources( 10, 4, lightSRVs );
+    }
+    DrawVolumetricSunPass( engine, layerRTV, layerSize, false );
+    m_context->PSSetShaderResources( 10, 4, previous );
+    for ( auto* srv : previous ) if ( srv ) srv->Release();
+}
+
+void D3D11ShadowMap::CompositeVolumetricSun( ID3D11RenderTargetView* outputRTV, ID3D11ShaderResourceView* layerSRV, ID3D11ShaderResourceView* sceneDepth ) {
+    auto engine = reinterpret_cast<D3D11GraphicsEngine*>( Engine::GraphicsEngine );
+    engine->SetActiveVertexShader( VShaderID::VS_PFX );
+    engine->SetActivePixelShader( PShaderID::PS_PFX_VolumetricSunComposite );
+    engine->GetActiveVS()->Apply();
+    engine->GetActivePS()->Apply();
+    m_context->OMSetRenderTargets( 1, &outputRTV, nullptr );
+    m_context->PSSetShaderResources( 0, 1, &layerSRV );
+    m_context->PSSetShaderResources( 2, 1, &sceneDepth );
+    DrawVolumetricSunPass( engine, outputRTV, engine->GetResolution(), true );
+}
+
 void D3D11ShadowMap::BindToPixelShader( ID3D11DeviceContext1* context, UINT slot ) {
     if ( m_useAtlas ) {
         if ( m_shadowAtlas ) m_shadowAtlas->BindToPixelShader( context, slot );
@@ -1677,6 +1768,7 @@ XRESULT D3D11ShadowMap::DrawWorldLights( ID3D11ShaderResourceView* aoMaskSRV )
     FillFarFieldConstants( scb );
     FillFogSubConstants( scb );
 
+    s_VolumetricScreenQuad = scb;
     psAtmo->UpdateBuffer("DS_ScreenQuadConstantBuffer", &scb, sizeof(scb));
 
     // CSM: Bind the cascade array to a single slot (Texture2DArray)

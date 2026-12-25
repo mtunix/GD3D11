@@ -27,7 +27,7 @@ D3D11PointLight::D3D11PointLight( VobLightInfo* info, bool dynamicLight ) {
     // some lights don't seem to be in here!
     Engine::GAPI->GetVobLightMap()[info->Vob] = info;
 
-    LastUpdatePosition = LightInfo->Vob->GetPositionWorld();
+    LastUpdatePosition = LightInfo->GetLightPosition();
 
     StartReInit();
     EnsureState();
@@ -114,7 +114,7 @@ bool D3D11PointLight::IsReady() const {
 }
 
 bool D3D11PointLight::HasMoved() const {
-    return !PointShadowPolicy::PositionEqualEps( LastUpdatePosition, LightInfo->Vob->GetPositionWorld() );
+    return !PointShadowPolicy::PositionEqualEps( LastUpdatePosition, LightInfo->GetLightPosition() );
 }
 
 bool D3D11PointLight::NeedsUpdate() {

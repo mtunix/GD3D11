@@ -7355,6 +7355,8 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
         s.AnimateStaticVobs = GetPrivateProfileBoolA( "General", "AnimateStaticVobs", ds.AnimateStaticVobs, ini );
         s.DrawSectionIntersections = GetPrivateProfileBoolA( "General", "DrawWorldSectionIntersections", ds.DrawSectionIntersections, ini );
         s.SunLightStrength = GetPrivateProfileFloatA( "General", "SunLightStrength", ds.SunLightStrength, ini );
+        s.VolumetricSun = GetPrivateProfileFloatA( "General", "VolumetricSun", ds.VolumetricSun, ini );
+        s.VolumetricLights = GetPrivateProfileFloatA( "General", "VolumetricLights", ds.VolumetricLights, ini );
         s.SortedTransparency = GetPrivateProfileBoolA( "General", "SortedTransparency", ds.SortedTransparency, ini );
 #ifdef BUILD_GOTHIC_1_08k
         s.DrawG1ForestPortals = GetPrivateProfileBoolA( "General", "DrawG1ForestPortals", ds.DrawG1ForestPortals, ini );

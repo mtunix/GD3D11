@@ -51,7 +51,7 @@ struct TiledPointLight {
     float ShadowRange;
     float WetCoatScale;   // wet-ground reflection gate (PointLightWetReflectionScale); Color.w only gates material highlights
     float FarFieldFade;   // 1 = in the static-light bake: fades out where the far field fades in
-    float Pad;
+    uint32_t Pad;   // PROTOTYPE: see where it is filled
 };
 // StructuredBuffer stride - a mismatch with the HLSL copies (CS_LightCulling.hlsl, CS_TiledShading.hlsl,
 // ForwardPlusLighting.hlsl) silently misindexes every light.
@@ -102,6 +102,7 @@ public:
     };
     /** Frustum-only cluster cull - takes no depth input, see the comment at its dispatch. */
     CullResult CullLights( std::vector<VobLightInfo*>& lights );
+    uint32_t LastLightCount = 0;   // PROTOTYPE: lights in the buffer after the last CullLights
 
     /** SRVs for reading culled light data in pixel shaders (valid after CullLights). */
     ID3D11ShaderResourceView* GetLightBufferSRV() const { return m_LightBufferSRV.Get(); }

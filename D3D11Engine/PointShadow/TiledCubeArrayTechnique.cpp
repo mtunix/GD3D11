@@ -86,7 +86,7 @@ void TiledCubeLightState::Render( bool renderStatic, bool renderDynamic ) {
     // Latches the global mode transition (which drops the cached bake) before anything renders.
     m_Light.HandleShadowModeChange( PointShadowPolicy::CurrentShadowMode( info ) );
 
-    const XMFLOAT3 vobPos = info->Vob->GetPositionWorld();
+    const XMFLOAT3 vobPos = info->GetLightPosition();
     if ( !PointShadowPolicy::PositionEqualEps( m_Light.GetLastUpdatePosition(), vobPos ) ) {
         // Position changed, refresh our caches
         m_Light.ClearCasterCaches();

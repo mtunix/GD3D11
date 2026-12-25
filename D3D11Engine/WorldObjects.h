@@ -624,6 +624,22 @@ struct VobLightInfo {
         cube. Gaining or losing a cube changes the radius by 3-7x, and snapping that in one frame reads as
         the light switching off, so the clamp is approached over ~0.3 s instead. 1 = unclamped. */
     float UnshadowedRangeScale = -1.0f;   // <0 = never evaluated, snap to the target on first sight
+    /** PROTOTYPE: the light's hue (colour / brightness), eased over time. x < 0 = never evaluated. */
+    float3 SmoothHue = float3( -1.0f, 0.0f, 0.0f );
+    float SmoothBrightness = 0.0f;   // eased along with SmoothHue
+
+    /** PROTOTYPE: where the flame this light belongs to is drawn. Gothic hangs the light up to 1.7 m beside it.
+        Looked up once, on first use. Candles move their light onto the flame, everything else only its glow. */
+    struct FlameInfo {
+        XMFLOAT3 LightShift = {};   // added to the vob position while VolumetricLights is on
+        XMFLOAT3 GlowOffset = {};   // from the (shifted) light to the flame
+        bool HasGlowOffset = false;
+        bool IsCandle = false;
+        bool Resolved = false;
+    };
+    const FlameInfo& GetFlame() const;
+    XMFLOAT3 GetLightPosition() const;
+    mutable FlameInfo Flame;
     /** True if this is an indoor-vob */
     bool IsIndoorVob;
 

@@ -131,6 +131,10 @@ public:
     void BindSampler( ID3D11DeviceContext1* context, UINT slot );
     void BindSamplerToCS( ID3D11DeviceContext1* context, UINT slot );
 
+    // PROTOTYPE: sun shafts through the cascades, half resolution, then added to the scene
+    void RenderVolumetricSun( ID3D11RenderTargetView* layerRTV, INT2 layerSize, ID3D11ShaderResourceView* sceneDepth );
+    void CompositeVolumetricSun( ID3D11RenderTargetView* outputRTV, ID3D11ShaderResourceView* layerSRV, ID3D11ShaderResourceView* sceneDepth );
+
     XRESULT PrepareRender();
 
     // Compute cascade split distances.

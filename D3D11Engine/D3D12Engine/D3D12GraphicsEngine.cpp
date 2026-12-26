@@ -1314,6 +1314,7 @@ bool D3D12GraphicsEngine::CreateSrvHeap() {
 		&& D3D12HeapCheck::kHeapSize == kSrvHeapCapacity, "heap-check slots sit just below the MaterialFx table" );
 	m_SrvHeapCapacity = kSrvHeapCapacity - kReservedTopSlots;
 	m_SrvAllocated = 0;
+	m_SrvSlotFree = std::make_unique<std::atomic<bool>[]>( kSrvHeapCapacity );
 	return CreateMaterialFxTable() && CreateTextureSizeTable();
 }
 
@@ -1497,6 +1498,7 @@ UINT D3D12GraphicsEngine::AllocateSrvSlot() {
 	if ( !m_FreeSrvSlots.empty() ) {
 		UINT slot = m_FreeSrvSlots.back();
 		m_FreeSrvSlots.pop_back();
+		m_SrvSlotFree[slot].store( false, std::memory_order_release );
 		if ( m_HeapCheck ) m_HeapCheck->SetLive( slot, true );
 		return slot;
 	}
@@ -1542,7 +1544,7 @@ void D3D12GraphicsEngine::FreeSrvSlot( UINT slot ) {
 	std::lock_guard<std::mutex> lock( m_SrvHeapMutex );
 
 	// Nullify the descriptor to prevent pointing to dead memory
-	D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = GetSrvCpuHandleLocked( slot );
+	D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = GetSrvCpuHandle( slot );
 
 	D3D12_SHADER_RESOURCE_VIEW_DESC nullDesc = {};
 	nullDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -1556,6 +1558,7 @@ void D3D12GraphicsEngine::FreeSrvSlot( UINT slot ) {
 	device->CreateShaderResourceView( m_WhiteTexture->GetResource(), &nullDesc, cpuHandle );
 
 	m_FreeSrvSlots.push_back( slot );
+	m_SrvSlotFree[slot].store( true, std::memory_order_release );
 	// A recycled diffuse slot must not inherit the old texture's height map (the mirror is guarded by this lock)
 	if ( static_cast<size_t>( slot ) * 2 + 1 < m_MaterialMaps.size() && m_MaterialMaps[slot * 2] != kMaterialMapsNone ) {
 		m_MaterialMaps[slot * 2] = kMaterialMapsNone;
@@ -1568,11 +1571,10 @@ void D3D12GraphicsEngine::FreeSrvSlot( UINT slot ) {
 }
 
 
-D3D12_CPU_DESCRIPTOR_HANDLE D3D12GraphicsEngine::GetSrvCpuHandleLocked( UINT slot ) const {
-	// Caller holds m_SrvHeapMutex.
-	if ( std::ranges::contains( m_FreeSrvSlots, slot ) ) {
+D3D12_CPU_DESCRIPTOR_HANDLE D3D12GraphicsEngine::GetSrvCpuHandle( UINT slot ) const {
+	if ( slot < kSrvHeapCapacity && m_SrvSlotFree[slot].load( std::memory_order_acquire ) ) {
 		// Ensure invalid slots provide some texture instead of breaking
-		return GetSrvCpuHandleLocked( m_BlackTexture->GetSrvSlot() );
+		slot = m_BlackTexture->GetSrvSlot();
 	}
 
 	D3D12_CPU_DESCRIPTOR_HANDLE h = m_SrvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -1581,28 +1583,15 @@ D3D12_CPU_DESCRIPTOR_HANDLE D3D12GraphicsEngine::GetSrvCpuHandleLocked( UINT slo
 }
 
 
-D3D12_GPU_DESCRIPTOR_HANDLE D3D12GraphicsEngine::GetSrvGpuHandleLocked( UINT slot ) const {
-	// Caller holds m_SrvHeapMutex.
-	if ( std::ranges::contains( m_FreeSrvSlots, slot ) ) {
+D3D12_GPU_DESCRIPTOR_HANDLE D3D12GraphicsEngine::GetSrvGpuHandle( UINT slot ) const {
+	if ( slot < kSrvHeapCapacity && m_SrvSlotFree[slot].load( std::memory_order_acquire ) ) {
 		// Ensure invalid slots provide some texture instead of breaking
-		return GetSrvGpuHandleLocked( m_BlackTexture->GetSrvSlot() );
+		slot = m_BlackTexture->GetSrvSlot();
 	}
 
 	D3D12_GPU_DESCRIPTOR_HANDLE h = m_SrvHeap->GetGPUDescriptorHandleForHeapStart();
 	h.ptr += static_cast<UINT64>(slot) * m_SrvDescriptorSize;
 	return h;
-}
-
-
-D3D12_CPU_DESCRIPTOR_HANDLE D3D12GraphicsEngine::GetSrvCpuHandle( UINT slot ) const {
-	std::lock_guard<std::mutex> lock( m_SrvHeapMutex );
-	return GetSrvCpuHandleLocked( slot );
-}
-
-
-D3D12_GPU_DESCRIPTOR_HANDLE D3D12GraphicsEngine::GetSrvGpuHandle( UINT slot ) const {
-	std::lock_guard<std::mutex> lock( m_SrvHeapMutex );
-	return GetSrvGpuHandleLocked( slot );
 }
 
 

@@ -1519,8 +1519,6 @@ void D3D12ShadowMap::RecordCascade( UINT cascade, D3D12CmdList& cmdList, bool su
 	// Sun below the horizon (or enclosed) → the slice keeps that clear and nothing casts.
 	if ( !sunUp ) return;
 
-	// Resolved once: GetSrvGpuHandle takes m_SrvHeapMutex and linear-scans the free-slot list, and all three
-	// cascade recorders would otherwise hit it per material.
 	const D3D12_GPU_DESCRIPTOR_HANDLE blackSrv = m_E->GetSrvGpuHandle( m_E->m_BlackTexture->GetSrvSlot() );
 
 	const D3D12_VIEWPORT vp = { 0.0f, 0.0f, static_cast<float>(m_MapSize), static_cast<float>(m_MapSize), 0.0f, 1.0f };

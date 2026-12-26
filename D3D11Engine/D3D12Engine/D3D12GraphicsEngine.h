@@ -358,8 +358,6 @@ void DrawVobSingle( VobInfo* vob, zCCamera& camera ) override;  // inventory ite
 
 private:
     void QueueCleanupJob(std::move_only_function<void()> callback); // cleanup job runs after the calling frames fence value is completed.
-    D3D12_CPU_DESCRIPTOR_HANDLE GetSrvCpuHandleLocked( UINT slot ) const; // caller holds m_SrvHeapMutex
-    D3D12_GPU_DESCRIPTOR_HANDLE GetSrvGpuHandleLocked( UINT slot ) const; // caller holds m_SrvHeapMutex
     bool CreateSwapChain( INT2 size );
     /** D3D12 only: creates and drops a swapchain on a hidden window at the start of Init(). A failure means mismatched
         DLLs (dxgi.dll against d3d12.dll): shows an error box naming them and ends the game, no D3D11 fallback. */
@@ -878,6 +876,7 @@ private:
     UINT m_SrvHeapCapacity = 0;
     UINT m_SrvAllocated = 0;                                        // bump allocator (no free-list yet)
     std::vector<UINT> m_FreeSrvSlots; // Recycled descriptor indices
+    std::unique_ptr<std::atomic<bool>[]> m_SrvSlotFree;   // by slot: in m_FreeSrvSlots? Read without the lock
     // The heap's last slot, kept out of the allocator: Shaders/D3D12/include/MaterialFx.hlsl reads it directly.
     static constexpr UINT kMaterialFxTableSlot = 65535;
     // The two below it belong to D3D12HeapCheck (Shaders/D3D12/include/HeapCheck.hlsl), reserved whether it runs or not.
@@ -905,13 +904,8 @@ private:
     std::vector<uint32_t> m_TextureSizeMirror;
     UINT m_TextureSizeDirtyBegin = 0, m_TextureSizeDirtyEnd = 0;   // slots changed since the last upload
 
-    // Guards m_SrvAllocated + m_FreeSrvSlots. AllocateSrvSlot() is called from D3D12Texture::CreateSRV,
-    // which (once MT texture loading is re-enabled) can run on a Gothic resource-manager worker thread
-    // concurrently with the render thread reading slots every draw via GetSrvCpuHandle/GetSrvGpuHandle,
-    // and with FreeSrvSlot() running from a per-frame cleanup callback. Held only across the vector/
-    // counter bookkeeping (+ the single CreateShaderResourceView "clear" write in FreeSrvSlot, which
-    // targets a private CPU-visible descriptor slot the render thread's own draws don't write to) — an
-    // uncontended lock here is a few tens of ns, negligible next to a draw call.
+    // Guards m_SrvAllocated + m_FreeSrvSlots: slots are allocated on texture worker threads and freed by per-frame
+    // cleanup jobs. GetSrvCpuHandle/GetSrvGpuHandle don't take it, they only read m_SrvSlotFree.
     mutable std::mutex m_SrvHeapMutex;
 
     // General-purpose pooled render targets (mirrors D3D11's TexturePool — see D3D12TexturePool.h).

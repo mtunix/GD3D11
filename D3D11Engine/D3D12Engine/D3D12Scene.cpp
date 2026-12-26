@@ -3214,7 +3214,13 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 	// reroute of ghost NPCs into TransparencyVobs is that function's job. Static MOBs (g_FrameMobs) keep the
 	// plain drop — D3D11 does not reroute them either.
 	const zCVob* skeletalFocusVob = ComputeSkeletalFocusVob();
-	PrepareFrameSkeletals( Engine::GAPI->GetAnimatedSkeletalMeshVobs(), nullptr, -1, nullptr, 0.0f, 1, true, skeletalFocusVob );
+	Frustum skeletalFrustum = Frustum::AlwaysContainingFrustum();
+	if ( auto cam = Engine::GAPI->GetWorldCamera(); cam && !( m_RayTracing && m_RayTracing->InUse() ) ) {
+		const auto& camView = cam->trafoView;
+		const auto& camProj = cam->trafoProjection;
+		skeletalFrustum.BuildPerspective( XMMatrixTranspose( XMLoadFloat4x4( &camView ) ), XMLoadFloat4x4( &camProj ) );
+	}
+	PrepareFrameSkeletals( Engine::GAPI->GetAnimatedSkeletalMeshVobs(), &skeletalFrustum, -1, nullptr, 0.0f, 1, true, skeletalFocusVob );
 	PrepareFrameSkeletals( g_FrameMobs, nullptr, -1, nullptr, 0.0f, 1, false, skeletalFocusVob, m_GpuSceneActive );
 	// Upload what those two just met for the first time (and what last frame's shadow passes met), so new
 	// NPCs draw this frame. Before the cascade jobs launch, which read the arenas lock-free.
@@ -6227,8 +6233,8 @@ void D3D12GraphicsEngine::PrepareFrameSkeletals( std::vector<SkeletalVobInfo*>& 
         if ( XMVector3Greater( XMVector3LengthSq( cullOrigin - vi->Vob->GetPositionWorldXM() ), cullRadiusSq ) )
             continue;   // out of skeletal-draw range (player radius, or the light's sphere for point shadows)
 
-        // Cull against the caller's frustum — the player's view for the main pass (no filter needed; that list
-        // is already pre-culled by the caller) or the cascade frusta for shadows. In multi-cascade mode the
+        // Cull against the caller's frustum: the player's view for the main pass (none for the MOBs, which
+        // CollectVisibleVobs culled already) or the cascade frusta for shadows. In multi-cascade mode the
         // per-cascade results are remembered so the append at the bottom doesn't have to re-test.
         uint32_t cascadeMask = 0;   // bit c set => visible in cullFrustum[c]; only meaningful when numCascades > 1
         if ( cullFrustum ) {

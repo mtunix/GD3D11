@@ -240,8 +240,10 @@ void D3D12GraphicsEngine::RenderGTAO() {
     cb.SampleDistributionPower = gtao.SampleDistributionPower;
     cb.ThinOccluderCompensation = gtao.ThinOccluderCompensation;
     cb.DepthMIPSamplingOffset = gtao.DepthMIPSamplingOffset;
-    // Freeze the dither sequence without TAA - a per-frame rotation with nothing accumulating it is just crawling noise.
-    if ( IsTaaEnabled() ) {
+    // Rotate the dither only when TAA or FSR 3 averages it; without them it is just crawling noise. FSR 2 at native
+    // resolution keeps too little history and would flicker.
+    const bool fsr3 = IsTemporalFsrEnabled() && m_FsrContextKind == GothicRendererSettings::UPSCALER_FSR_3;
+    if ( IsTaaEnabled() || fsr3 ) {
         ++m_GtaoFrameNumber;
         cb.NoiseIndex = static_cast<int32_t>( m_GtaoFrameNumber % 64u );
     } else {

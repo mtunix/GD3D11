@@ -2014,7 +2014,7 @@ private:
     UINT m_GtaoWorkingDepthSrvSlot = UINT_MAX;                   // full MIP chain, read by the main pass
     UINT m_GtaoWorkingDepthUavSlot[kGtaoDepthMipLevels] = { UINT_MAX, UINT_MAX, UINT_MAX, UINT_MAX, UINT_MAX };
     bool m_GtaoResourcesReady = false;
-    UINT m_GtaoFrameNumber = 0;                // drives the temporal noise rotation; only advances while TAA is on
+    UINT m_GtaoFrameNumber = 0;                // drives the temporal noise rotation; only advances with TAA or FSR 3
     bool CreateGtaoResources( INT2 size );     // (re)builds m_GtaoWorkingDepth + its persistent heap slots
     bool IsGtaoEnabled() const;                // AoMode == AO_ASSAO and every resource/PSO it needs exists
     void RenderGTAO();                         // prefilter -> (normals) -> GTAO integral -> N denoise passes

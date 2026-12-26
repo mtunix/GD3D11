@@ -109,9 +109,10 @@ public:
         mesh is only recorded here and dropped from them by the next Flush(); m_Dynamic goes at once. */
     void Forget( const MeshInfo* mesh ) {
         std::lock_guard<std::mutex> lock( m_PendingMutex );
-        std::erase_if( m_Pending, [mesh]( const PendingMesh& p ) { return p.Mesh == mesh; } );
+        if ( m_PendingSet.erase( mesh ) )
+            std::erase_if( m_Pending, [mesh]( const PendingMesh& p ) { return p.Mesh == mesh; } );
         std::erase( m_Dynamic, mesh );
-        m_Forgotten.push_back( mesh );
+        m_Forgotten.insert( mesh );
     }
 
     /** Calls fn( mesh, range ) for every sub-mesh whose vertices are rewritten every frame (animated static
@@ -169,15 +170,16 @@ private:
         MeshInfo* Mesh;
         bool Dynamic;
     };
-    // Guards m_Pending, m_NotYetReady (including the whole RetryNotYetReady walk), m_Forgotten and m_Dynamic, and is held across Flush() so Forget() blocks
-    // while Flush re-uploads from mesh vectors. m_Ranges/m_Resident change only inside Flush.
+    // Guards the queues below and m_Dynamic. Held across Flush() so Forget() blocks while Flush re-uploads from mesh
+    // vectors; m_Ranges/m_Resident change only inside Flush.
     std::mutex m_PendingMutex;
     std::vector<PendingMesh> m_Pending;
-    std::vector<const MeshInfo*> m_Forgotten;   // destroyed since the last Flush; their ranges are still in m_Ranges
+    gtl::flat_hash_set<const MeshInfo*> m_PendingSet;   // the meshes in m_Pending: a world load queues all of them at once
+    gtl::flat_hash_set<const MeshInfo*> m_Forgotten;   // destroyed since the last Flush; their ranges are still in m_Ranges
 
     // Visuals QueueVisual() saw while their background extraction was still running. Retried once per
     // frame - see RetryNotYetReady().
-    std::vector<MeshVisualInfo*> m_NotYetReady;
+    gtl::flat_hash_set<MeshVisualInfo*> m_NotYetReady;
     size_t m_DroppedPending = 0;   // ForgetVisual hits since the last Reset (logged there)
 
     bool m_AllocFailed = false;            // logged once; stops us retrying a doomed allocation every frame

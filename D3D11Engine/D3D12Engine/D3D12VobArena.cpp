@@ -35,6 +35,7 @@ void D3D12VobArena::Reset() {
     std::lock_guard<std::mutex> lock( m_PendingMutex );
     m_DroppedPending = 0;
     m_Pending.clear();
+    m_PendingSet.clear();
     m_NotYetReady.clear();
     m_Forgotten.clear();
     m_Ranges.clear();
@@ -62,8 +63,7 @@ void D3D12VobArena::QueueVisualLocked( MeshVisualInfo* visual ) {
     // where OnAddVob fires once per vob while extraction is still in flight) would otherwise never make it
     // into the arena. ForgetVisual() takes it off this list again if the visual dies before it is ready.
     if ( !visual->GetIsReady() ) {
-        if ( std::find( m_NotYetReady.begin(), m_NotYetReady.end(), visual ) == m_NotYetReady.end() )
-            m_NotYetReady.push_back( visual );
+        m_NotYetReady.insert( visual );
         return;
     }
 
@@ -76,13 +76,8 @@ void D3D12VobArena::QueueVisualLocked( MeshVisualInfo* visual ) {
         for ( MeshInfo* mi : meshList ) {
             if ( !mi || mi->Vertices.empty() || mi->Indices.empty() ) continue;
             // A forgotten mesh's range lingers until Flush; a new mesh at its recycled address still needs queueing.
-            if ( m_Ranges.find( mi ) != m_Ranges.end()
-                && std::find( m_Forgotten.begin(), m_Forgotten.end(), mi ) == m_Forgotten.end() ) continue;
-            // O(n) over the pending list, which only holds one frame's newly added vobs — the Ranges check
-            // above is what keeps world load (where it holds everything once) from going quadratic.
-            const auto same = [mi]( const PendingMesh& p ) { return p.Mesh == mi; };
-            if ( std::find_if( m_Pending.begin(), m_Pending.end(), same ) != m_Pending.end() ) continue;
-            m_Pending.push_back( { mi, dynamic } );
+            if ( m_Ranges.contains( mi ) && !m_Forgotten.contains( mi ) ) continue;
+            if ( m_PendingSet.insert( mi ).second ) m_Pending.push_back( { mi, dynamic } );
         }
     }
 }
@@ -90,7 +85,7 @@ void D3D12VobArena::QueueVisualLocked( MeshVisualInfo* visual ) {
 
 void D3D12VobArena::ForgetVisual( const MeshVisualInfo* visual ) {
     std::lock_guard<std::mutex> lock( m_PendingMutex );
-    m_DroppedPending += std::erase( m_NotYetReady, visual );
+    m_DroppedPending += m_NotYetReady.erase( const_cast<MeshVisualInfo*>( visual ) );
 }
 
 
@@ -106,8 +101,8 @@ void D3D12VobArena::RetryNotYetReady() {
         m_DroppedPending = 0;
     }
     if ( m_NotYetReady.empty() ) return;
-    std::vector<MeshVisualInfo*> retry;
-    retry.swap( m_NotYetReady );
+    const std::vector<MeshVisualInfo*> retry( m_NotYetReady.begin(), m_NotYetReady.end() );
+    m_NotYetReady.clear();
     // QueueVisualLocked re-adds anything still not ready, so this list only ever holds visuals that were
     // pending as of the LAST retry - no risk of looping on the same entry within one call.
     for ( MeshVisualInfo* visual : retry )
@@ -220,11 +215,11 @@ bool D3D12VobArena::Flush( D3D12GraphicsEngine* engine ) {
 
     // Held to the end: Forget() must not free a mesh while this re-uploads from its vectors.
     std::lock_guard<std::mutex> lock( m_PendingMutex );
-    for ( const MeshInfo* mesh : m_Forgotten ) {
-        m_Ranges.erase( mesh );
-        std::erase( m_Resident, mesh );
+    if ( !m_Forgotten.empty() ) {
+        for ( const MeshInfo* mesh : m_Forgotten ) m_Ranges.erase( mesh );
+        std::erase_if( m_Resident, [this]( const MeshInfo* mesh ) { return m_Forgotten.contains( mesh ); } );
+        m_Forgotten.clear();
     }
-    m_Forgotten.clear();
 
     // A world swap that skipped Reset() leaves every range forgotten but the cursors high; with nothing live the
     // whole arena is dead space, so refill it from 0 instead of growing it by a world per load.
@@ -239,6 +234,7 @@ bool D3D12VobArena::Flush( D3D12GraphicsEngine* engine ) {
 
     std::vector<PendingMesh> pending;
     pending.swap( m_Pending );
+    m_PendingSet.clear();
 
     if ( pending.empty() )
         return m_VertexBuffer != nullptr && !m_AllocFailed;

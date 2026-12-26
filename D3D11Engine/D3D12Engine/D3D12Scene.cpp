@@ -439,12 +439,14 @@ void D3D12GraphicsEngine::OnVobsReset() {
 void D3D12GraphicsEngine::OnWorldMeshesChanged() {
     // The GPU world holds &MeshKey into the section maps; it rebuilds from them next frame.
     m_GpuWorld->Reset();
+    m_ShadowMap.InvalidateSunBlockers();
 }
 
 
 void D3D12GraphicsEngine::OnWorldMeshReset() {
     // Not every load mode reaches OnLoadWorld, and the GPU world points into the sections being deleted.
     m_GpuWorld->Reset();
+    m_ShadowMap.InvalidateSunBlockers();
     m_WorldTessTableVersion = UINT32_MAX;   // re-evaluated next frame; an empty table releases the resource
     m_MaterialMapsTexVersion = UINT32_MAX;
 }
@@ -456,6 +458,7 @@ void D3D12GraphicsEngine::OnLoadWorld()
     m_PointShadows.ReleaseAllSlots();   // old-world bakes must not carry over to lights at reused addresses
     m_VisPick->Invalidate();
     m_GpuWorld->Reset();
+    m_ShadowMap.InvalidateSunBlockers();
     m_WorldTessTableVersion = UINT32_MAX;
     m_MaterialMapsTexVersion = UINT32_MAX;
     m_MenuBackdropValid = false;   // shows the old world

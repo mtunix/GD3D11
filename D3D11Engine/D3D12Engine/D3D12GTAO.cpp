@@ -183,8 +183,9 @@ void D3D12GraphicsEngine::RenderGTAO() {
     const auto& settings = Engine::GAPI->GetRendererState().RendererSettings;
     const GTAOSettings& gtao = settings.GtaoSettings;
     const int quality = std::clamp( gtao.QualityLevel, 0, 3 );
+    // Without TAA nothing averages the frozen noise, so enabled denoising always runs all three passes.
     // One (final) pass always runs even with denoising off: it applies Intel's occlusion-term scale.
-    const int denoisePassCount = std::max( 1, std::clamp( gtao.DenoisePasses, 0, 3 ) );
+    const int denoisePassCount = gtao.DenoisePasses > 0 && !IsTaaEnabled() ? 3 : std::clamp( gtao.DenoisePasses, 1, 3 );
 
     // m_AoResourceSize, NOT m_Resolution - halved vs m_Resolution in Half mode (GetAoTargetResolution).
     // Half mode also needs its own pre-downsampled "raw" depth (the "GTAO Downsample" pass below):

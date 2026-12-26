@@ -3000,7 +3000,7 @@ void RenderAdvancedColumn4( GothicRendererSettings& settings, GothicAPI* gapi ) 
                     if ( ImComboBox( "Denoising", gtaoDenoise, &settings.GtaoSettings.DenoisePasses ) ) {
                         ImGui::EndCombo();
                     }
-                    ImGui::SetItemTooltip( "Number of edge-aware spatial denoise passes.\n'Sharp' is enough with TAA on." );
+                    ImGui::SetItemTooltip( "Number of edge-aware spatial denoise passes.\nWithout TAA, any choice but 'Disabled' runs all three (Soft)." );
 
                     ImGui::DragFloat( "Radius", &settings.GtaoSettings.Radius, 1.0f, 1.0f, 10000.0f, "%.0f", ImGuiSliderFlags_ClampOnInput );
                     ImGui::SetItemTooltip( "World-space radius of the occlusion sphere, in GOTHIC UNITS (1 m = 100).\nDefault 50 (0.5 m)." );

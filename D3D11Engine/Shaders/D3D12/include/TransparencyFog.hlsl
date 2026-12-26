@@ -144,7 +144,7 @@ float3 ApplyTransparencyFog( TransparencyFrameData tf, uint mode, float3 color, 
     if ( atmo.AC_LightPos.y > 0.0 ) darkness -= atmo.AC_LightPos.y * 0.8;
     float3 fogRgb = SkyCoupledHaze( atmo, saturate( fogColor / darkness ), worldPos - hf.CameraPosition, hf.SkyHaze, 1.0 );
     fogRgb = saturate( fogRgb + TimeOfDaySunGlow( hf.SunGlow.rgb, atmo.AC_LightPos, worldPos - hf.CameraPosition ) );
-    return lerp( color, fogRgb, coverage );
+    return lerp( color, HazeToLinear( fogRgb ), coverage );
 }
 
 // MUL2 multiplies stored colors by 2 * src; over the linear target that is 2 * this, and half grey stays neutral.
@@ -219,7 +219,8 @@ float4 TransparencyVeil( uint frameIndex, float2 pixel, float rawDepth, out floa
     GD_HEAP_CB( TransparencyFrameData, cb, frameIndex );
     float cloudMatched, mistMatched;
     float4 clouds = TransparencyLayer( cb.CloudLayerIndex, cb.CloudDepthIndex, pixel, rawDepth, cloudMatched );
-    const float4 mist = TransparencyLayer( cb.MistLayerIndex, cb.MistDepthIndex, pixel, rawDepth, mistMatched );
+    float4 mist = TransparencyLayer( cb.MistLayerIndex, cb.MistDepthIndex, pixel, rawDepth, mistMatched );
+    mist.rgb = HazeToLinear( mist.rgb / max( mist.a, 1e-5 ) ) * mist.a;   // as FogZones.hlsl PSComposite
     matched = min( cloudMatched, mistMatched );
     const float cloudAlpha = clouds.a * LowCloudWeatherScale( cb.RainFx, cb.SunHeight );
     clouds.rgb = pow( max( clouds.rgb / max( clouds.a, 1e-5 ), 0.0 ), 2.2 ) * cloudAlpha;   // as LowClouds.hlsl PSComposite

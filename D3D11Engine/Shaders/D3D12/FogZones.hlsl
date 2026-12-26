@@ -65,6 +65,8 @@ VS_OUT VSFullscreen( uint vid : SV_VertexID )
 #include "include/MsaaEdge.hlsl"
 #endif
 
+float4 FogZoneToLinear( float4 fog ) { return float4( HazeToLinear( fog.rgb / max( fog.a, 1e-5 ) ) * fog.a, fog.a ); }
+
 // The mist, and inside a _SUB zone the dimmed view
 float4 PSComposite( VS_OUT i ) : SV_TARGET
 {
@@ -81,7 +83,7 @@ float4 PSComposite( VS_OUT i ) : SV_TARGET
         {
             float4 f = 0.0;
             [branch] if ( Idx3 & 1u ) f = CompositeFogZones( i.uv, d[s], i.pos.xy );
-            sum += ApplyFogZoneSubView( f, i.uv, d[s] );
+            sum += FogZoneToLinear( ApplyFogZoneSubView( f, i.uv, d[s] ) );
         }
         return sum / GD_MSAA;
     }
@@ -89,5 +91,5 @@ float4 PSComposite( VS_OUT i ) : SV_TARGET
 #else
     [branch] if ( Idx3 != 0u ) fog = CompositeFogZones( i.uv, targetDepth, i.pos.xy );
 #endif
-    return ApplyFogZoneSubView( fog, i.uv, targetDepth );
+    return FogZoneToLinear( ApplyFogZoneSubView( fog, i.uv, targetDepth ) );
 }

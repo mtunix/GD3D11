@@ -279,7 +279,7 @@ float4 ComputeHeightFog( float2 texcoord, out float3 glaze )
     }
     glaze = glazeGlow * ( HF_SkyHaze.x * HF_Glaze.y ) * glazeCover;
 
-    return float4( fogRgb, saturate( fog ) * maxFogOpacity );
+    return float4( HazeToLinear( fogRgb ), saturate( fog ) * maxFogOpacity );
 }
 
 //--------------------------------------------------------------------------------------

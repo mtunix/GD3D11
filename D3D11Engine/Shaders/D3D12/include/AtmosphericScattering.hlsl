@@ -146,6 +146,12 @@ float3 ApplyAtmosphericScatteringGround( AtmosphereData a, float3 worldPosition,
     return outColor;
 }
 
+// The haze colours are tuned in gamma space for D3D11's scene; this renderer's scene colour is linear.
+float3 HazeToLinear( float3 c )
+{
+    return select( c <= 0.04045, c / 12.92, pow( ( c + 0.055 ) / 1.055, 2.4 ) );
+}
+
 // Time-of-day haze glow toward a low sun (GSky::UpdateTimeOfDayGrade's SunGlow, 0 = off): a broad forward-
 // scattering lobe plus a tighter halo, both in gamma space, added to the fog colour before it is composited.
 float3 TimeOfDaySunGlow( float3 glow, float3 sunDir, float3 viewVec )

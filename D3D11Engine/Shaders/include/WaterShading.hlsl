@@ -764,7 +764,9 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
     // The plumb walk is skipped over open sea, or where the ray's floor is too deep for any slope under ~56 degrees
     float rayFloorRun = straightColumn * length( viewDirection.xz );
     bool plumbUseful = straightColumn < 5900.0f && rayFloorDepth - 1.5f * rayFloorRun < foamMaxDepth;
-    bool nearShore = fieldOn ? ( coast.distance < ( isOcean ? 2600.0f : 600.0f ) || coast.depth < foamMaxDepth * 2.0f ) : plumbUseful;
+    // The field misses a coast whose sea floor runs on under the rock; there the plumb line alone finds the waterline
+    bool nearShore = plumbUseful
+        || ( fieldOn && ( coast.distance < ( isOcean ? 2600.0f : 600.0f ) || coast.depth < foamMaxDepth * 2.0f ) );
     // Whitecaps of the simulated sea ride the same foam layer as the surf
     bool shoreFoamCase = foamFade > 0.001f && nearShore;
     float whitecap = 0.0f;

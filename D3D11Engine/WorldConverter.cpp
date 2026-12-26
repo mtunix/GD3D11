@@ -2177,18 +2177,13 @@ void WorldConverter::ExtractSkeletalMeshFromVob( zCModel* model, std::span<zCMes
             bmi->Indices = mi->Indices; // copy them
             bmi->Vertices = std::move(bindPoseVertices);
 
-            // The modern renderer draws skinned meshes from its skeletal arena (D3D12MeshArena) and never
-            // draws the bind pose, so neither gets per-mesh GPU buffers there.
+            // The modern renderer draws skinned meshes from its skeletal arena (D3D12MeshArena). No renderer draws the
+            // bind pose; it only serves CPU ray tests, so it gets no GPU buffers.
             if ( !Engine::IsModernBackend() ) {
                 Engine::GraphicsEngine->CreateVertexBuffer( mi->MeshVertexBuffer );
                 Engine::GraphicsEngine->CreateVertexBuffer( mi->MeshIndexBuffer );
                 mi->MeshVertexBuffer->Init( &mi->Vertices[0], mi->Vertices.size() * sizeof( ExSkelVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
                 mi->MeshIndexBuffer->Init( &mi->Indices[0], mi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
-
-                Engine::GraphicsEngine->CreateVertexBuffer( bmi->MeshVertexBuffer );
-                Engine::GraphicsEngine->CreateVertexBuffer( bmi->MeshIndexBuffer );
-                bmi->MeshVertexBuffer->Init( &bmi->Vertices[0], bmi->Vertices.size() * sizeof( ExVertexStruct ), D3D11VertexBuffer::B_VERTEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
-                bmi->MeshIndexBuffer->Init( &bmi->Indices[0], bmi->Indices.size() * sizeof( VERTEX_INDEX ), D3D11VertexBuffer::B_INDEXBUFFER, D3D11VertexBuffer::U_IMMUTABLE );
             }
 
             Engine::GAPI->GetRendererState().RendererInfo.SkeletalVerticesDataSize += mi->Vertices.size() * sizeof( ExVertexStruct );

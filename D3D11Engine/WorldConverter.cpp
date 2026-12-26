@@ -1266,6 +1266,49 @@ static bool IsSunBlockerMaterial( std::string_view matName )
     return matName.starts_with( "SUN_BLOCKER" );
 }
 
+/** Fastest current the ripples follow, world units per second (WATER_FLOW_MAX in Water.hlsl) */
+static constexpr float kWaterFlowMax = 400.0f;
+
+/** World velocity of a water poly's scrolling texture in units per second (xy = world xz) and its area (z).
+    False for steep polys: a waterfall has no current in the plane. */
+static bool WaterPolyFlow( zCPolygon* poly, zCMaterial* mat, XMFLOAT3& out )
+{
+    // The fan triangle that is largest seen from above defines the texture mapping
+    const auto verts = poly->getVertices();
+    const auto feats = poly->getFeatures();
+    float det = 0.0f, area = 0.0f, dx1 = 0.0f, dz1 = 0.0f, dx2 = 0.0f, dz2 = 0.0f;
+    int tri = 0;
+    for ( int t = 1; t + 1 < poly->GetNumPolyVertices(); t++ ) {
+        const XMFLOAT3& a = verts[0]->Position;
+        const XMFLOAT3& b = verts[t]->Position;
+        const XMFLOAT3& c = verts[t + 1]->Position;
+        const float x1 = b.x - a.x, z1 = b.z - a.z, x2 = c.x - a.x, z2 = c.z - a.z;
+        const float d = x1 * z2 - x2 * z1;
+        area += 0.5f * XMVectorGetX( XMVector3Length( XMVector3Cross( XMLoadFloat3( &b ) - XMLoadFloat3( &a ), XMLoadFloat3( &c ) - XMLoadFloat3( &a ) ) ) );
+        out.z += 0.5f * fabsf( d );
+        if ( fabsf( d ) > fabsf( det ) ) { det = d; dx1 = x1; dz1 = z1; dx2 = x2; dz2 = z2; tri = t; }
+    }
+    if ( fabsf( det ) < 1.0f || out.z < 0.7f * area ) return false;
+    if ( !mat->HasTexAniMap() ) return true;
+
+    // J = d(uv) / d(world xz); a pattern scrolled by delta moves by -J^-1 * delta
+    const float2& uv0 = feats[0]->texCoord;
+    const float2& uv1 = feats[tri]->texCoord;
+    const float2& uv2 = feats[tri + 1]->texCoord;
+    const float du1 = uv1.x - uv0.x, dv1 = uv1.y - uv0.y, du2 = uv2.x - uv0.x, dv2 = uv2.y - uv0.y;
+    const float ux = ( du1 * dz2 - du2 * dz1 ) / det, uz = ( du2 * dx1 - du1 * dx2 ) / det;
+    const float vx = ( dv1 * dz2 - dv2 * dz1 ) / det, vz = ( dv2 * dx1 - dv1 * dx2 ) / det;
+    const float jdet = ux * vz - uz * vx;
+    if ( fabsf( jdet ) < 1e-12f ) return true;
+    const XMFLOAT2 delta = mat->GetTexAniMapDelta();   // per millisecond
+    out.x = -( vz * delta.x - uz * delta.y ) / jdet * 1000.0f;
+    out.y = -( ux * delta.y - vx * delta.x ) / jdet * 1000.0f;
+    // Faster currents would carry the ripples through several of their own lengths before they fade
+    const float speed = sqrtf( out.x * out.x + out.y * out.y );
+    if ( speed > kWaterFlowMax ) { out.x *= kWaterFlowMax / speed; out.y *= kWaterFlowMax / speed; }
+    return true;
+}
+
 /** Converts the worldmesh into a more usable format */
 HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPolygons, std::map<int, std::map<int, WorldMeshSectionInfo>>* outSections, WorldInfo* info, MeshInfo** outWrappedMesh, bool indoorLocation ) {
     ZoneScoped;
@@ -1330,6 +1373,25 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
         const DWORD packed = packWave( mat );
         for ( int v = 0; v < poly->GetNumPolyVertices(); v++ ) {
             waveByPos.try_emplace( makeKey( poly->getVertices()[v]->Position ), packed );
+        }
+    }
+
+    // Current of the flat water around each vertex position, area-weighted: xy = sum of world xz velocity * area, z = area.
+    // The water shaders move the ripples with it; averaging keeps it continuous through bends and into still water.
+    std::unordered_map<PosKey, XMFLOAT3, PosKeyHash> flowByPos;
+    for ( unsigned int i = 0; Engine::IsModernBackend() && i < numPolygons; i++ ) {
+        zCPolygon* poly = polys[i];
+        zCMaterial* mat = poly->GetMaterial();
+        if ( !mat || poly->GetPolyFlags()->GhostOccluder || mat->GetMatGroup() != zMAT_GROUP_WATER || checkWaterFallCached( mat->GetTextureSingle() ) ) {
+            continue;
+        }
+        XMFLOAT3 flow( 0.0f, 0.0f, 0.0f );
+        if ( !WaterPolyFlow( poly, mat, flow ) ) continue;
+        for ( int v = 0; v < poly->GetNumPolyVertices(); v++ ) {
+            XMFLOAT3& sum = flowByPos[makeKey( poly->getVertices()[v]->Position )];
+            sum.x += flow.x * flow.z;
+            sum.y += flow.y * flow.z;
+            sum.z += flow.z;
         }
     }
 
@@ -1745,6 +1807,22 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
         }
         MaterialFx::SetWorldWaveSources( waveSources, waveBorder );
     }
+
+    // Water shaders don't normal-map: their vertices carry the current in the tangent (Water.hlsl FetchWaterVertex)
+    size_t flowVertices = 0;
+    for ( size_t m = 0; Engine::IsModernBackend() && m < allMeshes.size(); ++m ) {
+        const MaterialInfo* matInfo = tessRefs[m].Material ? Engine::GAPI->GetMaterialInfoFrom( tessRefs[m].Material ) : nullptr;
+        if ( !matInfo || ( matInfo->MaterialType != MaterialInfo::MT_Water && matInfo->MaterialType != MaterialInfo::MT_Ocean ) ) continue;
+        for ( ExVertexStruct& v : allMeshes[m]->Vertices ) {
+            const auto it = flowByPos.find( makeKey( v.Position ) );
+            v.Tangent = float4( 0.0f, 0.0f, 0.0f, 0.0f );
+            if ( it == flowByPos.end() || it->second.z <= 0.0f ) continue;
+            v.Tangent.x = it->second.x / it->second.z / kWaterFlowMax;
+            v.Tangent.y = it->second.y / it->second.z / kWaterFlowMax;
+            if ( v.Tangent.x != 0.0f || v.Tangent.y != 0.0f ) ++flowVertices;
+        }
+    }
+    if ( flowVertices ) Logging::Inf( "Worldmesh: {} water vertices carry a current", flowVertices );
 
     // Worth watching in a 32-bit process: the vertex count follows the weld key
     // in CmpClass, which keeps wedges apart when their normal or baked color differs.

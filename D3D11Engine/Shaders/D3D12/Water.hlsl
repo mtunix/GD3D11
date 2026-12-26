@@ -111,15 +111,17 @@ float3 DecodeOctNormal( float2 e )
     return normalize( n );
 }
 
-struct VS_IN  { float3 pos : POSITION; float2 nrm : NORMAL; float2 uv : TEXCOORD0; float2 scroll : TEXCOORD1; float4 col : DIFFUSE; };
+struct VS_IN  { float3 pos : POSITION; float2 nrm : NORMAL; float2 uv : TEXCOORD0; float2 scroll : TEXCOORD1; float4 col : DIFFUSE; float2 flow : TANGENT; };
 // Vertex pulling: the VS entry points take only the vertex id and read the same fields from the world VB (include/WorldVertexPull.hlsl).
 #include "include/WorldVertexPull.hlsl"
+static const float WATER_FLOW_MAX = 400.0f;   // kWaterFlowMax in WorldConverter.cpp
 struct VS_ENTRY_IN { uint vid : SV_VertexID; };
 VS_IN FetchWaterVertex( VS_ENTRY_IN e )
 {
     const WorldRawVertex v = LoadWorldRaw( e.vid );
     VS_IN i;
     i.pos = v.pos; i.nrm = v.nrm; i.uv = v.uv; i.scroll = v.scroll; i.col = v.col;
+    i.flow = ( round( v.tan.xy * 1023.0f ) - 512.0f ) * ( WATER_FLOW_MAX / 511.0f );   // WorldConverter's water current
     return i;
 }
 struct VS_OUT
@@ -131,6 +133,7 @@ struct VS_OUT
     float3 wnrm    : TEXCOORD3;   // geometric world normal — waterfall detection only
     float3 wpos    : TEXCOORD4;
     float2 oxz     : TEXCOORD5;   // undisplaced world xz (simulated ocean only; the FFT is sampled there)
+    float2 flow    : TEXCOORD6;   // current in world units per second, 0 on calm water
 };
 
 VS_OUT VSMain( VS_ENTRY_IN e )
@@ -151,6 +154,7 @@ VS_OUT VSMain( VS_ENTRY_IN e )
     o.vz.x = mul( float4( pos, 1.0 ), RI_View ).z;
     o.vz.y = length( mul( float4( pos, 1.0 ), RI_View ) );
     o.oxz = i.pos.xz;
+    o.flow = i.flow;
     return o;
 }
 
@@ -552,6 +556,7 @@ float4 PSMain( VS_OUT Input ) : SV_TARGET
     px.oceanFoam = 0.0f;
     px.oceanActive = 0.0f;
     px.restXZ = Input.oxz;
+    px.flow = Input.flow;
     px.light = Input.light;
     px.rippleSlope = WaterRippleSlope( Input.wpos.xz, max( fwidth( Input.wpos.x ), fwidth( Input.wpos.z ) ) );
     float2 oceanFootprint = abs( ddx( Input.oxz ) ) + abs( ddy( Input.oxz ) );
@@ -595,6 +600,7 @@ struct TessVertex
     float3 wnrm : NORMAL;
     float2 uv   : TEXCOORD0;
     float4 col  : TEXCOORD1;
+    float2 flow : TEXCOORD2;
 };
 
 TessVertex VSOcean( VS_ENTRY_IN e )
@@ -607,6 +613,7 @@ TessVertex VSOcean( VS_ENTRY_IN e )
     ani -= floor( ani );
     o.uv = i.uv + ani;
     o.col = i.col;
+    o.flow = i.flow;
     return o;
 }
 
@@ -662,6 +669,7 @@ VS_OUT DSOcean( PatchTess t, float3 bary : SV_DomainLocation, const OutputPatch<
     float3 pos = p[0].pos * bary.x + p[1].pos * bary.y + p[2].pos * bary.z;
     VS_OUT o;
     o.oxz = pos.xz;
+    o.flow = 0.0f;
     float dist = length( pos - RI_CameraPosition );
     float4 field = WaterShoreField( pos.xz );
     OceanSurfaceSample s = OceanAt( pos.xz, dist * 0.0014f * kOceanPixelsPerEdge / OceanUnitsPerMetre, field );
@@ -737,6 +745,7 @@ VS_OUT DSWater( PatchTess t, float3 bary : SV_DomainLocation, const OutputPatch<
     [branch] if ( col.z > 0.0f ) pos += WaterGerstnerOffset( rest, col, RI_TotalTime );
     VS_OUT o;
     o.oxz = rest.xz;
+    o.flow = p[0].flow * bary.x + p[1].flow * bary.y + p[2].flow * bary.z;
     o.clip = mul( float4( pos, 1.0 ), ViewProj );
     o.uv = p[0].uv * bary.x + p[1].uv * bary.y + p[2].uv * bary.z;
     o.light = WaterVertexLight( p[0].col ) * bary.x + WaterVertexLight( p[1].col ) * bary.y + WaterVertexLight( p[2].col ) * bary.z;

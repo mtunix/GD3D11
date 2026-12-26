@@ -53,6 +53,7 @@ float3 WaterDistortion( float2 uv )
 }
 #include "../include/WaterWaves.hlsl"
 
+// Known gap: rivers move their waves with the current, which this pass does not know; it traces the calm waves' ray there.
 // WaterBigDistortion (same two octaves) with the pixel's world.xz/1000 gradients, so grazing views filter along the footprint
 float3 WaterBigDistortionGrad( float2 worldTexCoord, float time, float2 ddx_w, float2 ddy_w )
 {

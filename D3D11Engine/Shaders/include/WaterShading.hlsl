@@ -595,6 +595,7 @@ struct WaterPixel
     float  oceanActive;       // 1 on simulated ocean water, 0 elsewhere
     float2 restXZ;            // undisplaced world xz, where the domain shader read the shore swell
     float3 light;             // compiled light of an indoor world, white elsewhere (WaterVertexLight)
+    float2 flow;              // current, world units per second in xz; 0 = calm water (always on D3D11)
     float2 rippleSlope;       // d height / d world xz of the wake ripples (D3D12 WaterRipples.hlsl); 0 = none (D3D11)
 };
 
@@ -666,10 +667,9 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
 
     // Two-octave distortion
     float2 worldTexCoord = px.worldPos.xz / 1000.0f;
-    float3 distortionSmall = WaterDistortion( worldTexCoord * DIST_SMALL_SCALE + fr.time * DIST_SMALL_SPEED ) * 2 - 1;
-    distortionSmall += WaterDistortion( worldTexCoord * float2( -1, 0.7 ) * DIST_SMALL_SCALE + fr.time * DIST_SMALL_SPEED * 2 ) * 2 - 1;
-    distortionSmall *= 0.5f;
-    float3 distortionBig = WaterBigDistortion( worldTexCoord, fr.time );
+    WaterCurrent current = WaterCurrentAt( worldTexCoord, px.flow * WaterFlatness( px.geometricNormal ) );   // waterfalls only scroll their texture
+    float3 distortionSmall = WaterSmallDistortion( worldTexCoord, fr.time, current );
+    float3 distortionBig = WaterBigDistortion( worldTexCoord, fr.time, current );
 
     // Refraction grows with the water in front of the scene, so a swimmer just below the surface stays put
     float straightGap = max( depth - px.surfaceViewZ, 0.0f );

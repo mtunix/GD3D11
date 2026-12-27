@@ -924,6 +924,10 @@ float GiBounceWeight( float3 finalRgb, float fogFactor )
     return saturate( 1.0 - baked / max( dot( finalRgb, kGiLuma ), 1e-4 ) );
 }
 
+// The last cube this light walk looked up: neighbouring static lights of one cluster share theirs
+static int g_PointShadowLastCube = 0;
+static float g_PointShadowLast = 1.0;
+
 // Applies one light's contribution (direct BRDF + its shadow, if any) and folds it into `total` (the sum, or with
 // LimitLightIntensity the maximum) and the baked lights' share of it.
 // rtVisibility >= 0 is the light's ray-traced visibility and replaces the cube lookup; rangeScale shrinks a
@@ -976,8 +980,13 @@ void ApplyTiledLight( uint lightIndex, float3 wpos, float3 N, float3 V, float3 a
         [branch]
         if ( fade < 1.0 )
         {
-            float sh = SamplePointShadow( Lights[lightIndex].ShadowCubeIndex, wpos, N, Lights[lightIndex].ShadowOrigin, Lights[lightIndex].ShadowRange );
-            lit *= lerp( sh, 1.0, fade );
+            const int cube = Lights[lightIndex].ShadowCubeIndex;
+            [branch] if ( cube != g_PointShadowLastCube )
+            {
+                g_PointShadowLast = SamplePointShadow( cube, wpos, N, Lights[lightIndex].ShadowOrigin, Lights[lightIndex].ShadowRange );
+                g_PointShadowLastCube = cube;
+            }
+            lit *= lerp( g_PointShadowLast, 1.0, fade );
         }
     }
     lit *= realShare;
@@ -1016,6 +1025,7 @@ float3 AccumTiledPointLights( float3 svpos, float3 wpos, float3 N, float3 albedo
     float3 total = 0;
     float bakedLum = 0;
     uint bakedWinner = 0;   // per channel: the maximum in `total` is a baked light's
+    g_PointShadowLastCube = 0;
     // Ray-traced lights find their slot by this walk's order (RtShadowMask.hlsl); another slice is another walk
     const bool rtPoints = ( rtMask.x & kRtMaskTraced ) != 0u && RtMaskSlice( rtMask ) == slice;
     int rtGroup = -1;

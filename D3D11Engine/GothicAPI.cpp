@@ -6350,6 +6350,7 @@ void BspLeafLinearCache::Build( BspInfo* root ) {
             MaxY.push_back( bb.Max.y );
             MaxZ.push_back( bb.Max.z );
             Leaves.push_back( base );
+            Nodes.push_back( base->OriginalNode );
         } else {
             if ( base->Front ) stack.push_back( base->Front );
             if ( base->Back )  stack.push_back( base->Back );
@@ -6365,6 +6366,7 @@ void BspLeafLinearCache::Build( BspInfo* root ) {
     MinX.resize( padded,  FLT_MAX ); MinY.resize( padded,  FLT_MAX ); MinZ.resize( padded,  FLT_MAX );
     MaxX.resize( padded, -FLT_MAX ); MaxY.resize( padded, -FLT_MAX ); MaxZ.resize( padded, -FLT_MAX );
     Leaves.resize( padded, nullptr );
+    Nodes.resize( padded, nullptr );
 
     const uint32_t chunks = ( Count + kChunk - 1 ) / kChunk;
     ChunkMin.assign( chunks, XMFLOAT3( FLT_MAX, FLT_MAX, FLT_MAX ) );
@@ -6380,7 +6382,7 @@ void BspLeafLinearCache::Build( BspInfo* root ) {
 void BspLeafLinearCache::Clear() {
     MinX.clear(); MinY.clear(); MinZ.clear();
     MaxX.clear(); MaxY.clear(); MaxZ.clear();
-    Leaves.clear();
+    Leaves.clear(); Nodes.clear();
     ChunkMin.clear(); ChunkMax.clear();
     Count = 0;
 }
@@ -8833,6 +8835,11 @@ static void CollectVisibleVobsWithLeafCache(
     const bool skipVobFrustumCull = ctx.drawFlags.SkipVobFrustumCull;
     const uint32_t padded = (cache.Count + 7u) & ~7u;
 
+    // Leaves are scattered in memory, so the survivors are collected first and visited with a prefetch.
+    struct LeafHit { uint32_t Index; float DistSq; ContainmentType Containment; };
+    thread_local std::vector<LeafHit> hits;
+    hits.clear();
+
     for ( uint32_t i = 0; i < padded; i += 8 ) {
         // Load 8 leaf AABBs from the 32-byte-aligned SoA arrays
         const __m256 vMinX = _mm256_load_ps( pMinX + i );
@@ -8907,12 +8914,7 @@ static void CollectVisibleVobsWithLeafCache(
             const uint32_t idx = i + static_cast<uint32_t>( lane );
             if ( idx >= cache.Count ) break; // past padding sentinel entries
 
-            BspInfo* leaf = cache.Leaves[idx];
-            if ( !leaf ) continue;
-
-            // Occlusion culling gate (GPU query result from prior frame)
-            if ( enableOcclusionCulling && !leaf->OcclusionInfo.VisibleLastFrame )
-                continue;
+            if ( !cache.Leaves[idx] ) continue;
 
             // CONTAINS when the leaf box is fully inside all six planes: everything in it then skips its own
             // frustum test in CollectLeafVobs. A VOB poking out of a contained leaf is kept, not dropped.
@@ -8920,8 +8922,25 @@ static void CollectVisibleVobsWithLeafCache(
                 ? ContainmentType::INTERSECTS
                 : ContainmentType::CONTAINS;
 
-            CollectLeafVobs( leaf, laneDistSq[lane], ctx, containment, visitor );
+            hits.push_back( { idx, laneDistSq[lane], containment } );
         }
+    }
+
+    constexpr size_t kPrefetchAhead = 6;
+    const auto prefetch = [&]( size_t h ) {
+        const char* const info = reinterpret_cast<const char*>( cache.Leaves[hits[h].Index] );
+        for ( size_t line = 0; line < sizeof( BspInfo ); line += 64 ) _mm_prefetch( info + line, _MM_HINT_T0 );
+        _mm_prefetch( reinterpret_cast<const char*>( &static_cast<zCBspLeaf*>( cache.Nodes[hits[h].Index] )->LightVobList ), _MM_HINT_T0 );
+    };
+    for ( size_t h = 0; h < hits.size(); ++h ) {
+        if ( h + kPrefetchAhead < hits.size() ) prefetch( h + kPrefetchAhead );
+        BspInfo* const leaf = cache.Leaves[hits[h].Index];
+
+        // Occlusion culling gate (GPU query result from prior frame)
+        if ( enableOcclusionCulling && !leaf->OcclusionInfo.VisibleLastFrame )
+            continue;
+
+        CollectLeafVobs( leaf, hits[h].DistSq, ctx, hits[h].Containment, visitor );
     }
 }
 #endif // __AVX2__

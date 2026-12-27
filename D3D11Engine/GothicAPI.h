@@ -236,6 +236,7 @@ struct BspLeafLinearCache {
     VectorA32<float> MinX, MinY, MinZ;
     VectorA32<float> MaxX, MaxY, MaxZ;
     std::vector<BspInfo*> Leaves;
+    std::vector<zCBspBase*> Nodes;   // Leaves[i]->OriginalNode, to prefetch it without reading the leaf
     uint32_t Count = 0;
     // Bounds of each run of kChunk consecutive leaves; DFS order keeps a run spatially tight.
     static constexpr uint32_t kChunk = 32;

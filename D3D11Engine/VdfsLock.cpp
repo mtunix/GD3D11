@@ -44,12 +44,22 @@ namespace VdfsLock {
         }
     }
 
+    bool Supported() { return true; }
+
     void Install() {
         if ( EnginePointer() ) return;
         const bool again = g_Ours != nullptr;
         if ( !g_Ours ) g_Ours = new EngineLock();
         EnginePointer() = g_Ours;
         if ( again ) Logging::Wrn( "VDFS lock: the engine's was gone, GD3D11's put back" );
+    }
+
+    // Through the vtable: the lock may be the engine's own zCCriticalSection
+    Scope::Scope() : Held( EnginePointer() ) {
+        if ( Held ) reinterpret_cast<int( __thiscall* )( void*, unsigned long )>( ( *static_cast<void***>( Held ) )[1] )( Held, INFINITE );
+    }
+    Scope::~Scope() {
+        if ( Held ) reinterpret_cast<int( __thiscall* )( void* )>( ( *static_cast<void***>( Held ) )[2] )( Held );
     }
 
     void LogState() {
@@ -60,7 +70,10 @@ namespace VdfsLock {
         else Logging::Wrn( "VDFS lock: none, zFILE_VDFS is unserialized across threads" );
     }
 #else
+    bool Supported() { return false; }
     void Install() {}
+    Scope::Scope() {}
+    Scope::~Scope() {}
     void LogState() {}
 #endif
 }

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 class GfxTexture;
@@ -15,6 +16,7 @@ namespace AdditionalTextures {
         std::string GameName;
         bool AllowNormalmaps = true;
         bool ModernBackend = false;
+        std::shared_ptr<const std::unordered_set<std::string>> LooseWork, LooseSystem;   // upper-case file names of the replacement folders on disk
         bool Zstd = false;            // .ZTX files are preferred over .DDS (TextureZstdLoader)
     };
 

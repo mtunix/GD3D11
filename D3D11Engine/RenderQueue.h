@@ -93,6 +93,9 @@ public:
         lights.emplace_back( vobInfo );
         return true;
     }
+    bool HasVisited( const VobLightInfo* vobInfo ) const {
+        return (vobInfo->VisibleInRenderPass.load( std::memory_order_relaxed ) & seen_flag_id) != 0;
+    }
 
     void ClearForReuse() {
         for ( auto it : vobs ) { it->VisibleInRenderPass.fetch_xor( seen_flag_id, std::memory_order_relaxed ); }

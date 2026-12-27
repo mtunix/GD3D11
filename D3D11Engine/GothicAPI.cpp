@@ -8574,6 +8574,10 @@ static void CollectLeafVobs(
         for ( int i = 0; i < numLights; i++ ) {
             zCVobLight* vob = leaf->LightVobList.Array[i];
 
+            // Already taken from another leaf in this pass: none of the tests below can change that.
+            VobLightInfo* const mirrored = mirrorUsable ? base->Lights[i] : nullptr;
+            if ( mirrored && mirrored->Vob == vob && visitor->HasVisited( mirrored ) ) continue;
+
             if ( dropStaticLights && vob->IsStatic() ) continue;
 
             if ( !leafPortalVisible && vob->IsStatic() ) continue;
@@ -8593,12 +8597,7 @@ static void CollectLeafVobs(
             if ( lightCameraDistSq >= maxDist * maxDist )
                 continue;
 
-            VobLightInfo* vi = nullptr;
-            if ( mirrorUsable ) {
-                VobLightInfo* cached = base->Lights[i];
-                if ( cached && cached->Vob == vob )
-                    vi = cached;
-            }
+            VobLightInfo* vi = mirrored && mirrored->Vob == vob ? mirrored : nullptr;
 
             if ( !vi ) {
                 auto vit = VobLightMap.find( vob );
@@ -8810,7 +8809,14 @@ static void CollectVisibleVobsWithLeafCache(
     const __m256 vCamY = _mm256_set1_ps( cp.y );
     const __m256 vCamZ = _mm256_set1_ps( cp.z );
 
-    const __m256 vDistSqThresh = _mm256_set1_ps( ctx.drawDistancesSq.OutdoorVobs );
+    // Without static VOBs a leaf only matters within the reach of its MOBs and lights.
+    float leafDistSqMax = ctx.drawDistancesSq.OutdoorVobs;
+    if ( ctx.drawFlags.SkipStaticVobs ) {
+        const float mobDistSq = ctx.drawFlags.CollectMobs && ctx.drawFlags.DrawMobs ? ctx.drawDistancesSq.OutdoorVobsSmall : 0.0f;
+        const float lightDistSq = ctx.drawFlags.CollectLights && ctx.drawFlags.EnableDynamicLighting ? ctx.drawDistancesSq.VisualFX : 0.0f;
+        leafDistSqMax = std::min( leafDistSqMax, std::max( mobDistSq, lightDistSq ) );
+    }
+    const __m256 vDistSqThresh = _mm256_set1_ps( leafDistSqMax );
     const __m256 vZero = _mm256_setzero_ps();
 
     const float* pMinX = cache.MinX.data();

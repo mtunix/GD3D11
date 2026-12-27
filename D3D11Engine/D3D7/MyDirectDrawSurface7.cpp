@@ -7,6 +7,7 @@
 #include "../D3D11_Helpers.h"
 #include "../zFILE_VDFS.h"
 #include "../ThreadPool.h"
+#include "../VdfsLock.h"
 #include "../UIRenderer2D.h"
 #include "../SkyWeather.h"
 #include "../AdditionalTextures.h"
@@ -272,24 +273,42 @@ namespace {
         } );
     }
 
+    using VdfExistsFn = long( __cdecl* )( const char*, long );
+    VdfExistsFn VdfExists() {
+        static const VdfExistsFn s = [] {
+            HMODULE vdfs = GetModuleHandleA( "vdfs32g.dll" );
+            return vdfs ? reinterpret_cast<VdfExistsFn>( GetProcAddress( vdfs, "vdf_fexists" ) ) : nullptr;
+        }();
+        return s;
+    }
+
+    /** An index lookup in the mounted archives; zFILE_VDFS::Exists also asks the disk, which is far slower. */
+    bool ExistsInArchives( std::string path ) {
+        CharUpperBuffA( path.data(), static_cast<DWORD>( path.size() ) );
+        const VdfsLock::Scope lock;
+        return VdfExists()( path.c_str(), 1 /* VDF_VIRTUAL */ ) > 0;
+    }
+
     /** Probes both replacement roots for '<textureName><suffix>' and returns the path that exists, or
         an empty string. Existence-only: no open, no read, no decode — cheap enough to keep on the game
         thread, which is what lets the caller decide up front whether a worker job is needed at all.
-        With `zstd`, a .ZTX beside the .DDS wins within the same root. */
-    std::string ResolveResourcePath( const std::string& textureName, const char* suffix, const std::string& gameName, bool zstd ) {
-        const std::string ztx = zstd ? TextureZstdLoader::ZtxSuffix( suffix ) : std::string();
+        With ctx.Zstd, a .ZTX beside the .DDS wins within the same root. */
+    std::string ResolveResourcePath( const std::string& textureName, const char* suffix, const AdditionalTextures::Context& ctx ) {
+        const std::string ztx = ctx.Zstd ? TextureZstdLoader::ZtxSuffix( suffix ) : std::string();
         std::string candidate;
         candidate.reserve( 255 );
-        auto probe = [&]( const std::string& dir ) {
-            for ( const char* s : { zstd ? ztx.c_str() : nullptr, suffix } ) {
+        auto probe = [&]( const std::string& dir, bool loose ) {
+            for ( const char* s : { ctx.Zstd ? ztx.c_str() : nullptr, suffix } ) {
                 if ( !s ) continue;
                 candidate.assign( dir ).append( textureName ).append( s );
-                if ( auto file = zFILE_VDFS::Create( candidate ); file && file->Exists() ) return true;
+                if ( !loose && VdfExists() ) {
+                    if ( ExistsInArchives( candidate ) ) return true;
+                } else if ( auto file = zFILE_VDFS::Create( candidate ); file && file->Exists() ) return true;
             }
             return false;
         };
-        if ( probe( vdfsWorkPath ) ) return candidate;
-        if ( probe( std::string( systemWorkPath ) + "Normalmaps_" + gameName + "\\" ) ) return candidate;
+        if ( probe( vdfsWorkPath, ctx.LooseWork ) ) return candidate;
+        if ( probe( std::string( systemWorkPath ) + "Normalmaps_" + ctx.GameName + "\\", ctx.LooseSystem ) ) return candidate;
         return {};
     }
 
@@ -425,6 +444,17 @@ namespace AdditionalTextures {
         ctx.ModernBackend = Engine::IsModernBackend();
         TextureZstdLoader::SetMode( Engine::GAPI->GetRendererState().RendererSettings.ZstdTextures );
         ctx.Zstd = TextureZstdLoader::GetMode() != TextureZstdLoader::Mode::Off;
+        // Checked again now and then: someone may be adding files while the game runs
+        static std::atomic<ULONGLONG> s_NextCheck{ 0 };
+        static std::atomic<bool> s_LooseWork{ true }, s_LooseSystem{ true };
+        if ( const ULONGLONG now = GetTickCount64(); now >= s_NextCheck.load() ) {
+            const std::string& root = Engine::GAPI->GetStartDirectory();
+            s_LooseWork = Toolbox::FolderExists( root + vdfsWorkPath );
+            s_LooseSystem = Toolbox::FolderExists( root + systemWorkPath + "Normalmaps_" + ctx.GameName );
+            s_NextCheck = now + 2000;
+        }
+        ctx.LooseWork = s_LooseWork;
+        ctx.LooseSystem = s_LooseSystem;
         return ctx;
     }
 
@@ -432,7 +462,7 @@ namespace AdditionalTextures {
         Set set;
         if ( textureName.empty() || !ctx.AllowNormalmaps ) return set;
 
-        const std::string normalPath = ResolveResourcePath( textureName, "_NORMAL.DDS", ctx.GameName, ctx.Zstd );
+        const std::string normalPath = ResolveResourcePath( textureName, "_NORMAL.DDS", ctx );
 
         // The modern backends prefer a full PBR set and fall back through the partial variants; D3D11 only knows
         // the legacy specular map. First hit wins.
@@ -449,7 +479,7 @@ namespace AdditionalTextures {
 
         std::string materialPath;
         for ( const auto& [suffix, type] : variants ) {
-            materialPath = ResolveResourcePath( textureName, suffix, ctx.GameName, ctx.Zstd );
+            materialPath = ResolveResourcePath( textureName, suffix, ctx );
             if ( !materialPath.empty() ) {
                 set.FxSuffix = suffix;
                 set.FxMaterial = type;
@@ -458,7 +488,7 @@ namespace AdditionalTextures {
         }
 
         // Height maps are only sampled by the modern backends' tessellation.
-        const std::string heightPath = ctx.ModernBackend ? ResolveResourcePath( textureName, "_HEIGHT.DDS", ctx.GameName, ctx.Zstd ) : std::string{};
+        const std::string heightPath = ctx.ModernBackend ? ResolveResourcePath( textureName, "_HEIGHT.DDS", ctx ) : std::string{};
 
         set.Normal = normalPath.empty() ? nullptr : AcquireAdditionalTexture( normalPath, skipMips );
         set.Fx = materialPath.empty() ? nullptr : AcquireAdditionalTexture( materialPath, skipMips );

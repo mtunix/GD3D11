@@ -15,6 +15,7 @@ namespace AdditionalTextures {
         std::string GameName;
         bool AllowNormalmaps = true;
         bool ModernBackend = false;
+        bool LooseWork = true, LooseSystem = true;   // the replacement folder exists on disk, not only in archives
         bool Zstd = false;            // .ZTX files are preferred over .DDS (TextureZstdLoader)
     };
 

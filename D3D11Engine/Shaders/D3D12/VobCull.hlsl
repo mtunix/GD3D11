@@ -103,6 +103,11 @@ struct SceneInstanceGpu
 // Pass 1 — cull + compact
 //--------------------------------------------------------------------------------------
 GD_SLOT_CBUFFER( CULLVOB, CB, VobCullCB )                              // -> 128 B == 32 root constants
+#if VOB_SHADOW
+// The cascade's receiver edges (D3D12ShadowMap::ReceiverEdges) ride in the fields only the main view reads.
+#define RECEIVER_EDGE0 float3( asfloat( HiZIndex ), asfloat( HiZSize ), asfloat( HiZMipCount ) )
+#define RECEIVER_EDGE1 float3( asfloat( EnableOcclusion ), LodDistance, IndoorRadius )
+#endif
 
 StructuredBuffer<VobCullVisual>    Visuals       : register( t0 );
 #if VOB_SCENE
@@ -162,6 +167,7 @@ bool IsInstanceVisible( VobCullVisual v, VobInstanceGpu inst )
 
     const float3x4 world = BuildWorldMatrix( inst );
     bool outNegX = true, outPosX = true, outNegY = true, outPosY = true, outNear = true, outFar = true;
+    bool outEdge0 = true, outEdge1 = true;   // beyond a receiver edge its shadow never enters the view
     [unroll]
     for ( uint c = 0; c < 8; ++c )
     {
@@ -176,8 +182,10 @@ bool IsInstanceVisible( VobCullVisual v, VobInstanceGpu inst )
         outPosY = outPosY && ( p.y >  1.0 );
         outNear = outNear && ( p.z <  0.0 );
         outFar  = outFar  && ( p.z >  1.0 );
+        outEdge0 = outEdge0 && ( dot( p.xy, RECEIVER_EDGE0.xy ) + RECEIVER_EDGE0.z < 0.0 );
+        outEdge1 = outEdge1 && ( dot( p.xy, RECEIVER_EDGE1.xy ) + RECEIVER_EDGE1.z < 0.0 );
     }
-    return !( outNegX || outPosX || outNegY || outPosY || outNear || outFar );
+    return !( outNegX || outPosX || outNegY || outPosY || outNear || outFar || outEdge0 || outEdge1 );
 }
 #else
 bool IsInstanceVisible( VobCullVisual v, VobInstanceGpu inst )
@@ -290,7 +298,11 @@ void CSCull( uint3 gid : SV_GroupID, uint gtid : SV_GroupIndex )
                 const float3 centreLocal = ( v.BBoxMin + v.BBoxMax ) * 0.5;
                 const float3 centreWorld = mul( BuildWorldMatrix( inst ), float4( centreLocal, 1.0 ) );
                 const float  dist  = distance(centreWorld, CullCamPosWS);
+#if VOB_SHADOW
+                const float  splitDist = 0.0;   // casters never split
+#else
                 const float  splitDist = ( v.SplitMode == VOB_SPLIT_LOD ) ? LodDistance : 0.0;
+#endif
                 isFar = ( splitDist > 0.0 ) && ( dist > splitDist );
             }
             const bool isNear = visible && !isFar;

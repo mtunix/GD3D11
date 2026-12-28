@@ -2094,6 +2094,7 @@ private:
     void UploadMotionConstants();             // captures this frame's camera into MotionCBData (start of world render)
     void BeginMotionGBuffer();                // clears both targets + binds them as the prepass's two RTVs
     void EndMotionGBuffer();                  // flips them back to shader-read and restores the scene-color RT
+    bool VelocityNeeded() const;              // something reads the velocity target this frame
     void FillCameraVelocity();                // camera-only velocity for every pixel the prepass never covered
     void StoreVobPreviousTransforms();        // end-of-frame snapshot of vob/skeletal transforms for next frame
     void RenderMotionDebugOverlay();          // DisplayVelocity/DisplayNormals debug view over the finished image

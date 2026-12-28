@@ -265,6 +265,12 @@ bool D3D12GraphicsEngine::MotionGBufferNeeded() const {
     return taa.DisplayVelocity || taa.DisplayNormals;
 }
 
+bool D3D12GraphicsEngine::VelocityNeeded() const {
+    // The overlay shows any of its targets only after the fill put them in their shader-read state
+    const auto& taa = Engine::GAPI->GetRendererState().RendererSettings.DebugSettings.TAA;
+    return IsTaaEnabled() || IsTemporalFsrEnabled() || taa.DisplayVelocity || taa.DisplayNormals || taa.DisplayVisBuffer > 0;
+}
+
 bool D3D12GraphicsEngine::MotionGBufferActive() const {
     return MotionGBufferNeeded()
         && m_MotionResourcesReady
@@ -347,6 +353,8 @@ void D3D12GraphicsEngine::FillCameraVelocity() {
     // RENDER_TARGET, which is only true when BeginMotionGBuffer put it there. Running one without the other
     // transitions from a state the resource isn't in.
     if ( !MotionGBufferActive() ) return;
+    // Without the fill both targets stay in RENDER_TARGET, which BeginMotionGBuffer expects as well
+    if ( !VelocityNeeded() ) return;
     if ( !m_Pipelines.Motion.FillPSO || !m_Pipelines.Motion.FillRootSig ) return;
     if ( !m_DepthBuffer || m_DepthSrvSlot == UINT_MAX ) return;
     const D3D12_GPU_VIRTUAL_ADDRESS motionCb = GetMotionCbAddress();
@@ -403,6 +411,11 @@ void D3D12GraphicsEngine::FillCameraVelocity() {
 void D3D12GraphicsEngine::StoreVobPreviousTransforms() {
     if ( !zCCamera::GetCamera() ) return;   // only in-game; the menu has no camera and no vobs
 
+    // Roll this frame's camera into history for the next frame's reprojection.
+    m_PrevViewProjUnjittered = m_CurViewProjUnjittered;
+    m_MotionHistoryValid = true;
+    if ( !VelocityNeeded() ) return;   // the transforms below only feed the velocity target
+
     // Static vobs collected for THIS frame. g_FrameVobs is the D3D12 equivalent of D3D11's RenderedVobs — only
     // what was actually collected can have been drawn, and an off-screen vob that returns to view next frame
     // simply has a stale (but harmless) history that its first visible frame corrects.
@@ -428,10 +441,6 @@ void D3D12GraphicsEngine::StoreVobPreviousTransforms() {
     for ( VobInfo* dynVob : Engine::GAPI->GetDynamicallyAddedVobs() ) {
         if ( dynVob ) dynVob->StorePreviousTransform();
     }
-
-    // Roll this frame's camera into history for the next frame's reprojection.
-    m_PrevViewProjUnjittered = m_CurViewProjUnjittered;
-    m_MotionHistoryValid = true;
 }
 
 /** Developer-only overlay of the velocity or normal target, over the finished display image. Gated on the

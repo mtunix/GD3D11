@@ -430,8 +430,14 @@ namespace VulkanRhi {
         size_t size = 0;
         if ( vkGetPipelineCacheData( Vk(), m_PipelineCache, &size, nullptr ) != VK_SUCCESS || size == 0 ) return;
         if ( size == m_SavedCacheBytes ) return;   // caches only grow: every pipeline came out of the file
-        std::vector<char> data( size );
-        if ( vkGetPipelineCacheData( Vk(), m_PipelineCache, &size, data.data() ) != VK_SUCCESS ) return;
+        std::vector<char> data;
+        VkResult got;
+        do {   // VK_INCOMPLETE: another thread added a pipeline since the size was asked
+            data.resize( size += 64 * 1024 );
+            got = vkGetPipelineCacheData( Vk(), m_PipelineCache, &size, data.data() );
+            if ( got == VK_INCOMPLETE ) size = data.size() * 2;
+        } while ( got == VK_INCOMPLETE );
+        if ( got != VK_SUCCESS ) return;
 
         // Write aside and swap in, so a crash mid-write never leaves a truncated cache behind.
         std::error_code ec;

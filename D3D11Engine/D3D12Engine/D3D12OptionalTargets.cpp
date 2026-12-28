@@ -16,7 +16,8 @@ uint32_t D3D12GraphicsEngine::WantedOptionalTargets() const {
     const auto& s = Engine::GAPI->GetRendererState().RendererSettings;
     uint32_t wanted = 0;
     if ( s.AoMode != AOMode::AO_NONE ) wanted |= OPT_AO;
-    if ( s.AoMode == AOMode::AO_ASSAO ) wanted |= OPT_GTAO | OPT_MOTION;
+    if ( s.AoMode == AOMode::AO_ASSAO ) wanted |= OPT_GTAO;
+    if ( s.AoMode == AOMode::AO_ASSAO && s.AoResolution != AoResolutionScale::Half ) wanted |= OPT_MOTION;   // the normals
     if ( s.AntiAliasingMode == GothicRendererSettings::AA_TAA ) wanted |= OPT_TAA | OPT_MOTION;
     if ( s.SsgiSettings.Enabled ) wanted |= OPT_SSGI | OPT_MOTION;
     if ( GothicRendererSettings::IsTemporalUpscaler( static_cast<GothicRendererSettings::E_Upscaler>( WantedFsrKind() ) ) ) wanted |= OPT_MOTION;

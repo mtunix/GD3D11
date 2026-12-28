@@ -258,7 +258,8 @@ bool D3D12GraphicsEngine::MotionGBufferNeeded() const {
     // leave the barrier state machine unpaired.
     if ( IsTaaEnabled() ) return true;
     if ( IsTemporalFsrEnabled() ) return true;   // FSR 2/3 reproject through the same velocity target TAA does
-    if ( IsGtaoEnabled() ) return true;   // wants the real normals over its depth-derived fallback
+    // XeGTAO wants the real normals; at half resolution it always takes its depth-derived fallback
+    if ( IsGtaoEnabled() && Engine::GAPI->GetRendererState().RendererSettings.AoResolution != AoResolutionScale::Half ) return true;
     if ( Engine::GAPI->GetRendererState().RendererSettings.SsgiSettings.Enabled ) return true;   // SSGI traces against the normals
     if ( m_Pipelines.VisBuffer ) return true;   // the visibility buffer rides the same prepass targets
     const auto& taa = Engine::GAPI->GetRendererState().RendererSettings.DebugSettings.TAA;

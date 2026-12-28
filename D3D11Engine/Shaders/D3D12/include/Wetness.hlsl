@@ -1,5 +1,13 @@
 #pragma once
 
+// SCENE_DRY 1: the twins the lit passes draw with while nothing is wet or snowed on (D3D12PipelineState), no weather code.
+#if SCENE_DRY
+#undef FEAT_WETNESS
+#define FEAT_WETNESS 0
+#undef FEAT_SNOW
+#define FEAT_SNOW 0
+#endif
+
 // FEAT_WETNESS 0 (only ever set with IGPU_TUNING, while the scene has never been wet; see D3D12ShaderBackend): the
 // wetness code is compiled out of the lit shaders, which frees ~12 registers there. 1 = as before.
 #ifndef FEAT_WETNESS

@@ -778,6 +778,12 @@ uint32_t SnowTracks::ActorWeather( const EngineLifetime::Handle& vob ) {
         | ( static_cast<uint32_t>( XMConvertFloatToHalf( std::clamp( it->second.wet, 0.0f, 1.0f ) ) ) << 16 );
 }
 
+bool SnowTracks::AnyActorWeather() {
+    for ( const auto& [key, a] : g_Actors )
+        if ( a.inRange && a.weatherInit && ( a.snow > 0.0f || a.wet > 0.0f ) ) return true;
+    return false;
+}
+
 float SnowTracks::ActorSink( const EngineLifetime::Handle& vob ) {
     if ( !vob ) return 0.0f;
     auto it = g_Actors.find( ActorKey( vob ) );

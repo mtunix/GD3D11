@@ -647,6 +647,10 @@ uint32_t D3D12ShaderBackend::CompiledSettingsKey() {
     return frozen == ~0u ? ~0u : frozen & kFrozenKeyMask;
 }
 
+bool D3D12ShaderBackend::LitShadersHaveWeather() {
+    return ( CompiledSettingsKey() & ( kKeyWetness | kKeySnow ) ) != 0;
+}
+
 static uint32_t PackSettings( const GothicRendererSettings& s ) {
     return D3D12ShaderBackend::SettingsKey( s )
         | static_cast<uint32_t>( std::clamp<int>( s.AllowNormalmaps, 1, 2 ) ) << kFrozenNormalModeShift

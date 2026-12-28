@@ -3543,10 +3543,11 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 
 	// Low clouds are marched before water, which reflects them, and blended in after the fog.
 	GenerateLowClouds();
-	GenerateFogZones();
 
 	// Water stays out of the queue: it samples the scene behind it, so it cannot be re-ordered freely.
 	DrawWaterSurfaces();
+	// The mist layer needs the water's depth: marched to the bed, the composite would re-march every water pixel
+	GenerateFogZones();
 
 	// Height fog + god rays BEFORE anything that blends (D3D11's order): fogging afterwards used the depth
 	// behind a transparent surface. Its own graph because it runs mid-scene; arena ranges are name-keyed.

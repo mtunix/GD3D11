@@ -131,6 +131,10 @@ float3 PointShadowAtlasUv( float3 dir, uint slot, uint faceSize )
 // to the driver on Vulkan (AMD's is twice D3D12's). The casters keep only the slope-scaled part (CreatePointShadow).
 static const float kPointShadowCasterBias = 100.0 / 65535.0;
 
+// One filtered lookup per light instead of the penumbra kernels, set by the soft leaf edges (a blended pixel at most)
+static bool g_SunShadowOneTap = false;
+static bool g_PointShadowOneTap = false;
+
 float SamplePointShadow( int encodedIndex, float3 wpos, float3 N, float3 lightPos, float range )
 {
     wpos.y -= g_PointShadowSink;
@@ -177,7 +181,7 @@ float SamplePointShadow( int encodedIndex, float3 wpos, float3 N, float3 lightPo
     const int kTaps = 1;
     const bool lite = true;
 #else
-    const int kTaps = POINT_SHADOW_LITE ? 2 : 4;
+    const int kTaps = g_PointShadowOneTap ? 1 : POINT_SHADOW_LITE ? 2 : 4;
     const bool lite = POINT_SHADOW_LITE;
 #endif
     [loop]
@@ -186,6 +190,7 @@ float SamplePointShadow( int encodedIndex, float3 wpos, float3 N, float3 lightPo
         const int s = lite ? k * 3 : k;
         float3 off = ( s == 0 || s == 3 ) ? diagA : diagB;
         if ( s & 1 ) off = -off;
+        if ( g_PointShadowOneTap ) off = 0.0;
         const float3 o = L + off;   // not normalized: the atlas lookup only takes ratios
         float v = PointShadowCubes.SampleCmpLevelZero( shadowCmp, PointShadowAtlasUv( o, (uint)staticSlot, kPointShadowStaticFace ), compareDepth );
         [branch]
@@ -227,6 +232,7 @@ static const float kCascadeBlendBand = 0.12;
 // `texelWorld` = CascadeTexelWorld[c], passed in so a per-pixel cascade index never indexes the cbuffer array.
 float SampleCascadePCF( float c, float texelWorld, float2 uv, float depth )
 {
+    if ( g_SunShadowOneTap ) return ShadowMap.SampleCmpLevelZero( shadowCmp, float3( uv, c ), depth );
     const float texel = 1.0 / ShadowMapSize;
     // World extent this cascade covers = texels * world-units-per-texel. The kernel reaches 2 taps out per
     // axis, so the step that yields a kPcfWorldRadius half-width is radius / (2 * cascadeWorld) in UV.

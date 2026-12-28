@@ -55,6 +55,14 @@ float3 ReconstructViewNormal( float3 centerPos, float2 uv, float4 ul, float4 br 
     return n;
 }
 
+// Half resolution AO reads the full resolution depth: a gather would take neighbours of the depth, not of the AO
+bool DepthMatchesOutput( Texture2D<float> depth, uint2 outSize )
+{
+    uint2 size;
+    depth.GetDimensions( size.x, size.y );
+    return all( size == outSize );
+}
+
 float InterleavedGradientNoise( float2 pos )
 {
     float3 magic = float3( 0.06711056, 0.00583715, 52.9829189 );
@@ -69,7 +77,11 @@ void CSMain( uint3 DTid : SV_DispatchThreadID )
     if ( DTid.x >= outSize.x || DTid.y >= outSize.y ) return;
 
     float2 uv = ( float2( DTid.xy ) + 0.5 ) * InvResolution;
-    const float4 depthUL = DepthTex.GatherRed( SS_Point, float2( DTid.xy ) * InvResolution );
+    const bool gather = DepthMatchesOutput( DepthTex, outSize );
+    float4 depthUL, depthBR;
+    [branch]
+    if ( gather ) depthUL = DepthTex.GatherRed( SS_Point, float2( DTid.xy ) * InvResolution );
+    else          depthUL = DepthTex.SampleLevel( SS_Point, uv, 0 );
     float rawDepth = depthUL.y;
     [branch]
     if ( rawDepth <= 0.0 )   // reversed-Z: 0 == cleared (sky / no opaque geometry)
@@ -79,7 +91,14 @@ void CSMain( uint3 DTid : SV_DispatchThreadID )
     }
 
     float3 viewPos = ViewPosFromDepth( uv, rawDepth );
-    const float4 depthBR = DepthTex.GatherRed( SS_Point, float2( DTid.xy + 1 ) * InvResolution );
+    [branch]
+    if ( gather ) depthBR = DepthTex.GatherRed( SS_Point, float2( DTid.xy + 1 ) * InvResolution );
+    else {
+        depthUL.x = DepthTex.SampleLevel( SS_Point, uv - float2( InvResolution.x, 0 ), 0 );
+        depthUL.z = DepthTex.SampleLevel( SS_Point, uv - float2( 0, InvResolution.y ), 0 );
+        depthBR = float4( DepthTex.SampleLevel( SS_Point, uv + float2( 0, InvResolution.y ), 0 ), 0,
+                          DepthTex.SampleLevel( SS_Point, uv + float2( InvResolution.x, 0 ), 0 ), 0 );
+    }
     float3 viewNormal = ReconstructViewNormal( viewPos, uv, depthUL, depthBR );
 
     // Pixels per world unit at view depth 1: H * P22 / 2. ProjScale.y is P22 here; D3D11's CS_PFX_SAO divides by its
@@ -161,10 +180,21 @@ void CSBlur( uint3 DTid : SV_DispatchThreadID, uint3 Gid : SV_GroupID, uint3 GTi
     const uint2 block = uint2( ( ti >> 1 ) & 7u, ti >> 4 ) * 2u;
     const int2 first = int2( Gid.xy * 8 ) + along * ( int( block.x ) - kBlurRadius ) + along.yx * int( block.y );
     const float2 corner = float2( first + 1 ) * Blur_InvResolution;
+    uint2 outSize;
+    OutputAO.GetDimensions( outSize.x, outSize.y );
     float4 g;
     [branch]
     if ( ti & 1u ) g = BlurAOTex.GatherRed( SS_Point, corner );
-    else           g = Blur_ProjZ.y / ( BlurDepthTex.GatherRed( SS_Point, corner ) - Blur_ProjZ.x );
+    else {
+        [branch]
+        if ( DepthMatchesOutput( BlurDepthTex, outSize ) ) g = BlurDepthTex.GatherRed( SS_Point, corner );
+        else {
+            const float2 h = 0.5 * Blur_InvResolution;
+            g = float4( BlurDepthTex.SampleLevel( SS_Point, corner + float2( -h.x, h.y ), 0 ), BlurDepthTex.SampleLevel( SS_Point, corner + h, 0 ),
+                        BlurDepthTex.SampleLevel( SS_Point, corner + float2( h.x, -h.y ), 0 ), BlurDepthTex.SampleLevel( SS_Point, corner - h, 0 ) );
+        }
+        g = Blur_ProjZ.y / ( g - Blur_ProjZ.x );
+    }
     if ( along.y != 0 ) g.xz = g.zx;   // gather order is x first; the rows run along the blur
     const uint at = block.y * kBlurSpan + block.x;
     [branch]
@@ -175,8 +205,6 @@ void CSBlur( uint3 DTid : SV_DispatchThreadID, uint3 Gid : SV_GroupID, uint3 GTi
     }
     GroupMemoryBarrierWithGroupSync();
 
-    uint2 outSize;
-    OutputAO.GetDimensions( outSize.x, outSize.y );
     if ( DTid.x >= outSize.x || DTid.y >= outSize.y ) return;
 
     const uint center = ( along.x != 0 ? GTid.y * kBlurSpan + GTid.x : GTid.x * kBlurSpan + GTid.y ) + kBlurRadius;

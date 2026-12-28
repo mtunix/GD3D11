@@ -10,10 +10,13 @@
 // (Shaders/include/RainWetnessSample.h, included by PBRLighting.hlsl) evaluated per fragment in world space.
 // Needs ShadowCB's wetness and wet-sky blocks, FogCB's CamPosWS, and the samplers `smp` (wrap) and `shadowCmp`.
 
+#include "AlphaRim.hlsl"
+
 // 1 where rain reaches wpos, 0 under cover (include/RainWetnessSample.h, shared with D3D11's snow)
 float SampleRainReach( float3 wpos )
 {
     Texture2D rainMap = GD_HEAP( RainShadowIndex );
+    if ( g_AlphaRim ) return SampleRainReachOneTap( rainMap, shadowCmp, RainViewProj, wpos );   // faint, heavy overdraw
     return SampleRainReachFull( rainMap, shadowCmp, RainViewProj, wpos );
 }
 

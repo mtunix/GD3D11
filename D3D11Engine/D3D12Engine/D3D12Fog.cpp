@@ -317,7 +317,7 @@ bool D3D12GraphicsEngine::CopyBackdropCompute() {
 /** Copies the fogged scene (opaque + water + fog) for the transparent passes' gamma-space add, and with withDepth
     its depth for the reflective ones. Called right after the fog composite, which leaves the scene color a bound
     RENDER_TARGET and the depth readable. */
-UINT D3D12GraphicsEngine::CaptureTransparencyBackdrop( bool withDepth ) {
+UINT D3D12GraphicsEngine::CaptureTransparencyBackdrop( bool withDepth, const D3D12_RECT* area ) {
     m_TransparencyBackdropDepthValid = false;
     if ( !m_FrameOpen || !m_CmdList || !m_SceneColor ) return UINT_MAX;
     if ( !m_TransparencyBackdrop ) {
@@ -341,7 +341,17 @@ UINT D3D12GraphicsEngine::CaptureTransparencyBackdrop( bool withDepth ) {
     if ( SceneColorTransition( D3D12_RESOURCE_STATE_COPY_SOURCE, pre[n] ) ) ++n;
     pre[n++] = { m_TransparencyBackdrop.Get(), kBackdropReadState, D3D12_RESOURCE_STATE_COPY_DEST };
     m_CmdList->TransitionBarriers( pre, n );
-    m_CmdList->CopyResource( m_TransparencyBackdrop.Get(), m_SceneColor.Get() );
+    if ( area && !withDepth ) {
+        Rhi::TextureCopyLocation dst = {}, src = {};
+        dst.pResource = m_TransparencyBackdrop.Get();
+        src.pResource = m_SceneColor.Get();
+        dst.Type = src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        const D3D12_BOX box = { static_cast<UINT>( area->left ), static_cast<UINT>( area->top ), 0,
+            static_cast<UINT>( area->right ), static_cast<UINT>( area->bottom ), 1 };
+        m_CmdList->CopyTextureRegion( &dst, box.left, box.top, 0, &src, &box );
+    } else {
+        m_CmdList->CopyResource( m_TransparencyBackdrop.Get(), m_SceneColor.Get() );
+    }
     Rhi::ResourceTransition post[2];
     n = 0;
     if ( SceneColorTransition( D3D12_RESOURCE_STATE_RENDER_TARGET, post[n] ) ) ++n;

@@ -131,8 +131,8 @@ float3 PointShadowAtlasUv( float3 dir, uint slot, uint faceSize )
 // to the driver on Vulkan (AMD's is twice D3D12's). The casters keep only the slope-scaled part (CreatePointShadow).
 static const float kPointShadowCasterBias = 100.0 / 65535.0;
 
-// One filtered lookup per light instead of the penumbra kernels: both set by the soft leaf edges (a blended pixel at
-// most), the point lights' alone by the blended objects (cobwebs, hanging cloth).
+// One filtered lookup per light instead of the penumbra kernels: both for the soft leaf edges (thin except close up),
+// the point lights' alone for blended objects (cobwebs, magic sheets).
 static bool g_SunShadowOneTap = false;
 static bool g_PointShadowOneTap = false;
 

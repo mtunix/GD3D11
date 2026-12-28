@@ -535,6 +535,7 @@ float4 PSAlphaRim( VS_OUT i ) : SV_TARGET
 {
     WORLD_CMD_PS_LOAD( i );
     g_AlphaRim = true;
+    g_ShadowOneTap = true;
     const float4 c = ShadeWorld( i, WorldQuadGrad( i ), true, false );
     const float a = BlendAlphaOverDark( AlphaRimOpacity( c.a ) );
     float matched;

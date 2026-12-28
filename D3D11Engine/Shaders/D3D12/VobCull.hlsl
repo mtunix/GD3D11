@@ -168,13 +168,16 @@ bool IsInstanceVisible( VobCullVisual v, VobInstanceGpu inst )
     const float3x4 world = BuildWorldMatrix( inst );
     bool outNegX = true, outPosX = true, outNegY = true, outPosY = true, outNear = true, outFar = true;
     bool outEdge0 = true, outEdge1 = true;   // beyond a receiver edge its shadow never enters the view
+    // The furthest wind and hero push move a vertex (Wind.hlsl; SwayReach in D3D12RayTracing.cpp)
+    const float sway = max( inst.WindStrength, 0.0 ) * 16.0 * 1.4 + ( inst.CanBeAffectedByPlayer > 0.0 ? 38.0 : 0.0 );
+    const float3 boxMin = v.BBoxMin - sway, boxMax = v.BBoxMax + sway;
     [unroll]
     for ( uint c = 0; c < 8; ++c )
     {
         float3 corner = float3(
-            ( c & 1 ) ? v.BBoxMax.x : v.BBoxMin.x,
-            ( c & 2 ) ? v.BBoxMax.y : v.BBoxMin.y,
-            ( c & 4 ) ? v.BBoxMax.z : v.BBoxMin.z );
+            ( c & 1 ) ? boxMax.x : boxMin.x,
+            ( c & 2 ) ? boxMax.y : boxMin.y,
+            ( c & 4 ) ? boxMax.z : boxMin.z );
         const float3 p = mul( float4( mul( world, float4( corner, 1.0 ) ), 1.0 ), CullViewProj ).xyz;
         outNegX = outNegX && ( p.x < -1.0 );
         outPosX = outPosX && ( p.x >  1.0 );

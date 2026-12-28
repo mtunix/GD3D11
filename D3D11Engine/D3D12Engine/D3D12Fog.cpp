@@ -226,7 +226,7 @@ bool D3D12GraphicsEngine::CreateTransparencyBackdrop( INT2 size ) {
     dd.MipLevels = 1;
     dd.Format = kSceneColorFormat;
     dd.SampleDesc.Count = 1;
-    if ( m_Api == Rhi::Backend::Vulkan ) dd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;   // CopyBackdropCompute
+    if ( m_Api == Rhi::Backend::Vulkan ) dd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;   // CopySceneCompute
     if ( FAILED( m_Rhi->CreateResource( heapDefault.HeapType, &dd, kBackdropReadState, nullptr, m_TransparencyBackdrop.ReleaseAndGetAddressOf(), Rhi::RESOURCE_FLAG_TRACK_LAYOUT ) ) ) {
         Logging::Wrn( "D3D12: failed to create the transparency backdrop ({}x{}) - additive transparency uses the unfogged scene as its reference.",
             size.x, size.y );
@@ -287,21 +287,21 @@ bool D3D12GraphicsEngine::CreateTransparencyBackdropDepth( INT2 size ) {
     return true;
 }
 
-/** Scene color and depth into the backdrop in one dispatch. On Vulkan a depth to color CopyResource goes through a buffer,
-    which took longer than the rest of the copy; D3D12 has no such detour. False = use CopyResource. */
-bool D3D12GraphicsEngine::CopyBackdropCompute() {
-    if ( !m_Pipelines.SsrGate.CopyPSO || !m_DepthBuffer || !m_TransparencyBackdropDepth || m_TransparencyBackdropUavSlot == UINT_MAX
-        || m_TransparencyBackdropDepthUavSlot == UINT_MAX || m_SceneColorSrvSlot == UINT_MAX || m_DepthSrvSlot == UINT_MAX ) return false;
+/** Scene color and depth into two resting textures in one dispatch, Vulkan only: a depth to color CopyResource goes through a
+    buffer there, which took longer than the rest of the copy. False = use CopyResource. */
+bool D3D12GraphicsEngine::CopySceneCompute( Rhi::Resource* color, UINT colorUavSlot, Rhi::Resource* depth, UINT depthUavSlot, D3D12_RESOURCE_STATES readState ) {
+    if ( m_Api != Rhi::Backend::Vulkan || !m_Pipelines.SsrGate.CopyPSO || !m_DepthBuffer || !color || !depth || colorUavSlot == UINT_MAX
+        || depthUavSlot == UINT_MAX || m_SceneColorSrvSlot == UINT_MAX || m_DepthSrvSlot == UINT_MAX ) return false;
     Rhi::ResourceTransition t[4];
     UINT n = 0;
     if ( SceneColorTransition( D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, t[n] ) ) ++n;
     if ( SceneDepthTransition( D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, t[n] ) ) ++n;
-    t[n++] = { m_TransparencyBackdrop.Get(), kBackdropReadState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS };
-    t[n++] = { m_TransparencyBackdropDepth.Get(), kBackdropReadState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS };
+    t[n++] = { color, readState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS };
+    t[n++] = { depth, readState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS };
     m_CmdList->TransitionBarriers( t, n );
 
     const UINT w = static_cast<UINT>( m_Resolution.x ), h = static_cast<UINT>( m_Resolution.y );
-    const UINT c[8] = { 0u, 0u, m_SceneColorSrvSlot, m_DepthSrvSlot, m_TransparencyBackdropUavSlot, m_TransparencyBackdropDepthUavSlot, w, h };
+    const UINT c[8] = { 0u, 0u, m_SceneColorSrvSlot, m_DepthSrvSlot, colorUavSlot, depthUavSlot, w, h };
     m_CmdList->SetPipelineState( m_Pipelines.SsrGate.CopyPSO.Get() );
     m_CmdList->SetComputeRootSignature( m_Pipelines.SsrGate.RootSig.Get() );
     m_CmdList->SetComputeRoot32BitConstants( 0, 8, c, 0 );
@@ -309,8 +309,8 @@ bool D3D12GraphicsEngine::CopyBackdropCompute() {
 
     n = 0;
     if ( SceneColorTransition( D3D12_RESOURCE_STATE_RENDER_TARGET, t[n] ) ) ++n;
-    t[n++] = { m_TransparencyBackdrop.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kBackdropReadState };
-    t[n++] = { m_TransparencyBackdropDepth.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kBackdropReadState };
+    t[n++] = { color, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, readState };
+    t[n++] = { depth, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, readState };
     m_CmdList->TransitionBarriers( t, n );
     return true;
 }
@@ -333,7 +333,8 @@ UINT D3D12GraphicsEngine::CaptureTransparencyBackdrop( bool withDepth, const D3D
         m_TransparencyBackdropDepthAttempted = true;
         CreateTransparencyBackdropDepth( m_Resolution );
     }
-    if ( withDepth && CopyBackdropCompute() ) {
+    if ( withDepth && CopySceneCompute( m_TransparencyBackdrop.Get(), m_TransparencyBackdropUavSlot, m_TransparencyBackdropDepth.Get(),
+        m_TransparencyBackdropDepthUavSlot, kBackdropReadState ) ) {
         m_TransparencyBackdropDepthValid = true;
         return m_TransparencyBackdropSrvSlot;
     }

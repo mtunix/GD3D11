@@ -2585,6 +2585,9 @@ private:
     // created once such a surface is drawn.
     Microsoft::WRL::ComPtr<Rhi::Resource>      m_TransparencyBackdropDepth;
     UINT m_TransparencyBackdropDepthSrvSlot = UINT_MAX;
+    UINT m_TransparencyBackdropUavSlot = UINT_MAX, m_TransparencyBackdropDepthUavSlot = UINT_MAX;
+    void CreateBackdropUav( Rhi::Resource* resource, DXGI_FORMAT format, UINT& slot );
+    bool CopyBackdropCompute();
     bool m_TransparencyBackdropDepthAttempted = false;
     bool m_TransparencyBackdropDepthValid = false;   // copied this frame
     bool m_FrameTransparentReflections = false;      // this frame draws a reflective blended surface

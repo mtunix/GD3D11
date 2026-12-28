@@ -571,6 +571,7 @@ void D3D12GraphicsEngine::RenderFogAndGodRays( D3D12RenderGraph& graph ) {
                     zoomConsts->Weight *= std::max( 0.0f, 1.0f - ( std::abs( zoomConsts->Center[0] - 0.5f ) - 0.5f ) / 0.5f );
                 if ( std::abs( zoomConsts->Center[1] - 0.5f ) > 0.5f )
                     zoomConsts->Weight *= std::max( 0.0f, 1.0f - ( std::abs( zoomConsts->Center[1] - 0.5f ) - 0.5f ) / 0.5f );
+                if ( zoomConsts->Weight <= 0.0f ) godRays = false;   // faded out completely
 
                 // MaskIndex/OutputIndex are resolved once the graph actually places the two textures below
                 // (their SRV/UAV slots don't exist yet at this point).

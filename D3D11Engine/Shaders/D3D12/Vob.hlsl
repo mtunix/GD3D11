@@ -428,7 +428,7 @@ float4 PSAlphaRimBindless( VS_OUT i ) : SV_TARGET
 {
     VOB_CMD_LIT_PS_LOAD( i );
     g_AlphaRim = true;
-    g_ShadowOneTap = true;
+    g_SunShadowOneTap = g_PointShadowOneTap = true;
     const float3 rgb = ShadeVob( i, VobQuadGrad( i ) ).rgb;
     const float a = BlendAlphaOverDark( AlphaRimOpacity( g_CutoutAlpha ) );
     float matched;
@@ -456,6 +456,7 @@ float4 PSAlphaRimBindless( VS_OUT i ) : SV_TARGET
 [earlydepthstencil]   // the mip feedback writes a buffer, which would shade hidden pixels too
 float4 PSAlphaBlendBindless( VS_OUT i ) : SV_TARGET
 {
+    g_PointShadowOneTap = true;
     MaterialFxEntry fx = LoadMaterialFx( MatDiffuseIndex );
     float envLight = VobGroundLight( i.col );
     ApplyItemEnv( i.gpSlot, fx, envLight );

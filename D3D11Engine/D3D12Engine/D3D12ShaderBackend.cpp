@@ -1250,6 +1250,9 @@ bool D3D12ShaderBackend::StartPrecompile( const char* reason, bool background, u
     std::erase_if( jobs, []( const ShaderJob& j ) {
         return std::ranges::any_of( j.Defines, []( const ShaderDefine& d ) { return d.Name == "GD_MSAA" && d.Value != std::to_string( g_MsaaReplay ); } );
     } );
+    // The dry twins are only built beside lit shaders that carry the weather code (D3D12PipelineState)
+    if ( !( settingsKey & ( kKeyWetness | kKeySnow ) ) )
+        std::erase_if( jobs, []( const ShaderJob& j ) { return std::ranges::any_of( j.Defines, []( const ShaderDefine& d ) { return d.Name == "SCENE_DRY"; } ); } );
     if ( jobs.empty() ) return false;
 
     // Read every source on this thread (see g_Overlay), dropping the jobs whose shader file no longer exists.

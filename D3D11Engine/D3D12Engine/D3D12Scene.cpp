@@ -193,11 +193,12 @@ namespace {
     };
     static_assert( sizeof( SkeletalInstanceGPU ) == 160 && offsetof( SkeletalInstanceGPU, ModelColor ) == 128,
         "SkeletalInstanceGPU must match the row layout in include/SkeletalInstance.hlsl" );
+    constexpr UINT kSkeletalRowBytes = 16;   // one float4 of SkelData
+
     // The SCENE_DRY twin of a lit pipeline while there is no weather to shade, where it was built
     Rhi::PipelineState* DryTwin( bool dry, const Microsoft::WRL::ComPtr<Rhi::PipelineState>& twin, const Microsoft::WRL::ComPtr<Rhi::PipelineState>& full ) {
         return dry && twin ? twin.Get() : full.Get();
     }
-    constexpr UINT kSkeletalRowBytes = 16;   // one float4 of SkelData
 
     // Per-decal instance data (per-instance vertex stream, slot 1). World = world*offset*scale; unlike D3D11
     // the D3D12 decal VS applies the standard ViewProj, so the CPU only needs the model matrix. Color.a is

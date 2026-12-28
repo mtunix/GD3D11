@@ -779,8 +779,10 @@ uint32_t SnowTracks::ActorWeather( const EngineLifetime::Handle& vob ) {
 }
 
 bool SnowTracks::AnyActorWeather() {
+    const GothicRendererSettings& rs = Engine::GAPI->GetRendererState().RendererSettings;
+    const bool snow = rs.GroundSnow && rs.GroundSnowStrength > 0.0f;   // as ActorWeather
     for ( const auto& [key, a] : g_Actors )
-        if ( a.inRange && a.weatherInit && ( a.snow > 0.0f || a.wet > 0.0f ) ) return true;
+        if ( a.inRange && a.weatherInit && ( ( snow && a.snow > 0.0f ) || a.wet > 0.0f ) ) return true;
     return false;
 }
 

@@ -44,6 +44,8 @@ namespace VdfsLock {
         }
     }
 
+    bool Supported() { return true; }
+
     void Install() {
         if ( EnginePointer() ) return;
         const bool again = g_Ours != nullptr;
@@ -68,6 +70,7 @@ namespace VdfsLock {
         else Logging::Wrn( "VDFS lock: none, zFILE_VDFS is unserialized across threads" );
     }
 #else
+    bool Supported() { return false; }
     void Install() {}
     Scope::Scope() {}
     Scope::~Scope() {}

@@ -275,7 +275,8 @@ namespace {
 
     using VdfExistsFn = long( __cdecl* )( const char*, long );
     VdfExistsFn VdfExists() {
-        static const VdfExistsFn s = [] {
+        static const VdfExistsFn s = []() -> VdfExistsFn {
+            if ( !VdfsLock::Supported() ) return nullptr;
             HMODULE vdfs = GetModuleHandleA( "vdfs32g.dll" );
             return vdfs ? reinterpret_cast<VdfExistsFn>( GetProcAddress( vdfs, "vdf_fexists" ) ) : nullptr;
         }();

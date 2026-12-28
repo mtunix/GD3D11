@@ -415,7 +415,7 @@ bool D3D12PipelineState::CreateWorld() {
     if ( !m_Shaders->CompileFromFile( "World.hlsl", "PSMain", Shadermodel_PS, World.PsBlob.ReleaseAndGetAddressOf() ) ) {
         return false;
     }
-    // Non-fatal: without it the opaque run keeps the clipping GREATER_EQUAL PSO.
+    // Non-fatal: without it the opaque run keeps the clipping PSO.
     if ( !m_Shaders->CompileFromFile( "World.hlsl", "PSMainOpaque", Shadermodel_PS, World.OpaquePsBlob.ReleaseAndGetAddressOf() ) ) {
         Logging::Wrn( "D3D12: World.hlsl PSMainOpaque failed to compile — opaque world draws keep the alpha-test shader." );
         World.OpaquePsBlob.Reset();

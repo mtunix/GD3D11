@@ -226,7 +226,7 @@ bool D3D12GraphicsEngine::CreateTransparencyBackdrop( INT2 size ) {
     dd.MipLevels = 1;
     dd.Format = kSceneColorFormat;
     dd.SampleDesc.Count = 1;
-    dd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;   // the copy with depth is a compute pass
+    if ( m_Api == Rhi::Backend::Vulkan ) dd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;   // CopyBackdropCompute
     if ( FAILED( m_Rhi->CreateResource( heapDefault.HeapType, &dd, kBackdropReadState, nullptr, m_TransparencyBackdrop.ReleaseAndGetAddressOf(), Rhi::RESOURCE_FLAG_TRACK_LAYOUT ) ) ) {
         Logging::Wrn( "D3D12: failed to create the transparency backdrop ({}x{}) - additive transparency uses the unfogged scene as its reference.",
             size.x, size.y );
@@ -248,6 +248,7 @@ bool D3D12GraphicsEngine::CreateTransparencyBackdrop( INT2 size ) {
 }
 
 void D3D12GraphicsEngine::CreateBackdropUav( Rhi::Resource* resource, DXGI_FORMAT format, UINT& slot ) {
+    if ( m_Api != Rhi::Backend::Vulkan ) return;
     if ( slot == UINT_MAX ) slot = AllocateSrvSlot();
     if ( slot == UINT_MAX ) return;   // CopyResource then
     D3D12_UNORDERED_ACCESS_VIEW_DESC uav = {};
@@ -267,7 +268,7 @@ bool D3D12GraphicsEngine::CreateTransparencyBackdropDepth( INT2 size ) {
     dd.MipLevels = 1;
     dd.Format = DXGI_FORMAT_R32_FLOAT;   // CopyResource target of the typeless depth, like the water depth copy
     dd.SampleDesc.Count = 1;
-    dd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    if ( m_Api == Rhi::Backend::Vulkan ) dd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     if ( FAILED( m_Rhi->CreateResource( D3D12_HEAP_TYPE_DEFAULT, &dd, kBackdropReadState, nullptr,
         m_TransparencyBackdropDepth.ReleaseAndGetAddressOf(), Rhi::RESOURCE_FLAG_TRACK_LAYOUT ) ) ) {
         Logging::Wrn( "D3D12: failed to create the transparency backdrop depth ({}x{}) - ice keeps its sky-cube sheen.", size.x, size.y );
@@ -287,7 +288,7 @@ bool D3D12GraphicsEngine::CreateTransparencyBackdropDepth( INT2 size ) {
 }
 
 /** Scene color and depth into the backdrop in one dispatch. On Vulkan a depth to color CopyResource goes through a buffer,
-    which took longer than the rest of the copy. False = not possible, use CopyResource. */
+    which took longer than the rest of the copy; D3D12 has no such detour. False = use CopyResource. */
 bool D3D12GraphicsEngine::CopyBackdropCompute() {
     if ( !m_Pipelines.SsrGate.CopyPSO || !m_DepthBuffer || !m_TransparencyBackdropDepth || m_TransparencyBackdropUavSlot == UINT_MAX
         || m_TransparencyBackdropDepthUavSlot == UINT_MAX || m_SceneColorSrvSlot == UINT_MAX || m_DepthSrvSlot == UINT_MAX ) return false;

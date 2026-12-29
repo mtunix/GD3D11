@@ -16,6 +16,7 @@
 
 #include "include/HiZTest.hlsl"
 #include "../include/PackedSize.h"
+#include "../include/WindGust.h"
 
 // Root constants (include/RootLayout_Passes.hlsli). On Vulkan VobCullCB (CullVob) and SceneArgsCB (CullSceneArgs)
 // are pushed and VobPatchCB (CullPatch, once per frame) stays a uniform buffer. A module has one push block: the
@@ -26,14 +27,16 @@
 //   only (debug toggle / no Hi-Z). CullCamPosWS @80. OutputOffset @92: added to InstanceBase for the output
 //   element, 0 for the ring. LodDistance @100, 0 = no LOD split (bucketing is per INSTANCE: Gothic reuses a
 //   few hundred visuals map-wide, so a per-visual decision would let one nearby barrel force full detail on every
-//   barrel in the world). MinMeshSize @104: GPU scene casters skip visuals with a smaller bbox diagonal.
+//   barrel in the world). MinMeshSizeBits @104: GPU scene casters skip visuals with a smaller bbox diagonal (asfloat);
+//   the main view has CULL_GUST_POWER there, the casters in FocusSlot. A uint, because a small gustPower would be a
+//   denormal float, which the driver may flush to 0.
 //   Indoor/Outdoor/SmallRadius @108..116: GPU scene draw distances (pivot to camera). FocusSlot @120: GPU scene
 //   table index of the focused vob, 0xFFFFFFFF = none. MobRadius @124: GPU scene MOB snapshots, 0 = none.
 //   -> 128 B == 32 root constants, Vulkan's guaranteed push size.
 #define CULLVOB_FIELDS_CB( F, S ) F( S, float4x4, CullViewProj ) F( S, uint, VisualCount ) \
     F( S, uint, HiZIndex ) F( S, uint, HiZSize ) F( S, uint, HiZMipCount ) \
     F( S, float3, CullCamPosWS ) F( S, uint, OutputOffset ) \
-    F( S, uint, EnableOcclusion ) F( S, float, LodDistance ) F( S, float, MinMeshSize ) F( S, float, IndoorRadius ) \
+    F( S, uint, EnableOcclusion ) F( S, float, LodDistance ) F( S, uint, MinMeshSizeBits ) F( S, float, IndoorRadius ) \
     F( S, float, OutdoorRadius ) F( S, float, SmallRadius ) F( S, uint, FocusSlot ) F( S, float, MobRadius )
 //   SceneArgsCB: Opaque/AlphaCapacity = commands in the opaque list (from command 0) / the alpha list (from
 //   OpaqueCapacity); SceneOutputOffset = the cull's OutputOffset; UseLodIndices: casters draw the LOD range (outer
@@ -109,6 +112,18 @@ GD_SLOT_CBUFFER( CULLVOB, CB, VobCullCB )                              // -> 128
 #define RECEIVER_EDGE1 float3( asfloat( EnableOcclusion ), LodDistance, IndoorRadius )
 #endif
 
+// The wind constants' gustPower (WindAnimation.h), in a field the other kind of view reads.
+#if VOB_SHADOW
+#define CULL_GUST_POWER FocusSlot
+#else
+#define CULL_GUST_POWER MinMeshSizeBits
+#endif
+// How far the wind can move the instance's vertices (Wind.hlsl)
+float WindReach( VobCullVisual v, VobInstanceGpu inst )
+{
+    return GustReach( inst.WindStrength, UnpackGustPower( CULL_GUST_POWER ), v.BBoxMax.y - v.BBoxMin.y );
+}
+
 StructuredBuffer<VobCullVisual>    Visuals       : register( t0 );
 #if VOB_SCENE
 StructuredBuffer<SceneInstanceGpu> InInstances   : register( t1 );
@@ -133,7 +148,11 @@ VobInstanceGpu ExpandSceneInstance( SceneInstanceGpu s, uint tableIndex )
     o.Color = s.Color;
     o.WindStrength = s.WindStrength;
     o.CanBeAffectedByPlayer = s.CanBeAffectedByPlayer;
+#if VOB_SHADOW
+    o.GPSlot = s.GPSlot & ~SCENE_GPSLOT_FOCUS;
+#else
     o.GPSlot = ( s.GPSlot & ~SCENE_GPSLOT_FOCUS ) | ( tableIndex == FocusSlot ? SCENE_GPSLOT_FOCUS : 0u );
+#endif
 #if !VOB_NO_MOTION
     o.PrevWorld0 = s.World0; o.PrevWorld1 = s.World1; o.PrevWorld2 = s.World2;
 #endif
@@ -147,7 +166,7 @@ bool IsSceneInstanceInRange( VobCullVisual v, SceneInstanceGpu s )
 #if VOB_SHADOW
     // The cascades' walk: no indoor casters, none smaller than a few of this cascade's texels.
     if ( ( s.GPSlot & SCENE_GPSLOT_INDOOR ) || ( v.SceneFlags & SCENE_VISUAL_HELPER ) ) return false;
-    if ( length( v.BBoxMax - v.BBoxMin ) < MinMeshSize ) return false;
+    if ( length( v.BBoxMax - v.BBoxMin ) < asfloat( MinMeshSizeBits ) ) return false;
 #endif
     const float radius = ( v.SceneFlags & SCENE_VISUAL_MOB ) ? MobRadius
         : ( s.GPSlot & SCENE_GPSLOT_INDOOR ) ? IndoorRadius
@@ -169,7 +188,7 @@ bool IsInstanceVisible( VobCullVisual v, VobInstanceGpu inst )
     bool outNegX = true, outPosX = true, outNegY = true, outPosY = true, outNear = true, outFar = true;
     bool outEdge0 = true, outEdge1 = true;   // beyond a receiver edge its shadow never enters the view
     // The furthest wind and hero push move a vertex (Wind.hlsl; SwayReach in D3D12RayTracing.cpp)
-    const float sway = max( inst.WindStrength, 0.0 ) * 16.0 * 1.4 + ( inst.CanBeAffectedByPlayer > 0.0 ? 38.0 : 0.0 );
+    const float sway = WindReach( v, inst ) + ( inst.CanBeAffectedByPlayer > 0.0 ? 38.0 : 0.0 );
     const float3 boxMin = v.BBoxMin - sway, boxMax = v.BBoxMax + sway;
     [unroll]
     for ( uint c = 0; c < 8; ++c )
@@ -212,13 +231,16 @@ bool IsInstanceVisible( VobCullVisual v, VobInstanceGpu inst )
     float  closestDepth = 0.0;      // reversed-Z: bigger == closer, 0 == infinitely far
     bool   allInFront = true;       // every corner strictly in front of the eye (w > 0)
 
+    // Sideways only: the wind hardly lifts a crown, and a taller box would pass the occlusion test more often
+    const float sway = WindReach( v, inst );
+    const float3 boxMin = v.BBoxMin - float3( sway, 0.0, sway ), boxMax = v.BBoxMax + float3( sway, 0.0, sway );
     [unroll]
     for ( uint c = 0; c < 8; ++c )
     {
         float3 corner = float3(
-            ( c & 1 ) ? v.BBoxMax.x : v.BBoxMin.x,
-            ( c & 2 ) ? v.BBoxMax.y : v.BBoxMin.y,
-            ( c & 4 ) ? v.BBoxMax.z : v.BBoxMin.z );
+            ( c & 1 ) ? boxMax.x : boxMin.x,
+            ( c & 2 ) ? boxMax.y : boxMin.y,
+            ( c & 4 ) ? boxMax.z : boxMin.z );
 
         float4 clip = mul( float4( mul( world, float4( corner, 1.0 ) ), 1.0 ), CullViewProj );
 
@@ -350,7 +372,7 @@ void CSCull( uint3 gid : SV_GroupID, uint gtid : SV_GroupIndex )
 // A sphere keeps a few dozen of the table's instances, so they pack tightly into this view's region instead of
 // keeping their table positions. Per visual VisibleCounts holds { count, first element }; the region's fill
 // counter sits behind the visuals at VisibleCounts[VisualCount * 2]. CullCamPosWS is the light, OutdoorRadius
-// its reach, MinMeshSize the caster size per unit of distance, OutputOffset the region and HiZIndex its size.
+// its reach, MinMeshSizeBits the caster size per unit of distance, OutputOffset the region and HiZIndex its size.
 #define SphereCapacity HiZIndex
 
 // CollectStaticCastersInSphere's test, on the instance's world box.
@@ -364,7 +386,8 @@ bool IsInSphere( VobCullVisual v, SceneInstanceGpu s )
     const float distSq = dot( d, d );
     if ( distSq >= OutdoorRadius * OutdoorRadius ) return false;
     const float3 diagonal = halfExtent * 2.0;
-    return dot( diagonal, diagonal ) >= distSq * MinMeshSize * MinMeshSize;
+    const float minSize = asfloat( MinMeshSizeBits );
+    return dot( diagonal, diagonal ) >= distSq * minSize * minSize;
 }
 
 groupshared uint gSphereCount;

@@ -36,11 +36,11 @@ namespace {
         uint32_t OutputOffset;   // 0: the ring's survivors land at their own element index
         uint32_t EnableOcclusion;
         float    LodDistance;
-        float    MinMeshSize;    // GPU scene casters only
+        uint32_t MinMeshSizeBits;   // GPU scene casters only, a float's bits; gustPower in the main view
         float    IndoorRadius;   // GPU scene only, from here on
         float    OutdoorRadius;
         float    SmallRadius;
-        uint32_t FocusSlot;
+        uint32_t FocusSlot;      // gustPower for the casters
         float    MobRadius;
     };
     constexpr UINT kVobCullConstants = sizeof( VobCullCB ) / sizeof( uint32_t );
@@ -433,6 +433,7 @@ void D3D12GraphicsEngine::CullVobsGPU() {
     cb.OutdoorRadius = rs.OutdoorVobDrawRadius;
     cb.SmallRadius = rs.OutdoorSmallVobDrawRadius;
     cb.FocusSlot = m_GpuSceneFocusSlot;
+    cb.MinMeshSizeBits = m_WindBuffer.gustPower;
     // The CPU path's MOB reach: the leaf walk's VOB radius and PrepareFrameSkeletals' skeletal radius.
     cb.MobRadius = std::min( rs.OutdoorVobDrawRadius, rs.SkeletalMeshDrawRadius );
 
@@ -607,7 +608,7 @@ bool D3D12GraphicsEngine::CullGpuSceneCasters( const GpuSceneCasterView* views, 
     VobCullCB cb{};
     cb.VisualCount = scene.VisualCount();
     cb.CamPosWS = Engine::GAPI->GetCameraPosition();
-    cb.FocusSlot = 0xFFFFFFFFu;
+    cb.FocusSlot = m_WindBuffer.gustPower;
     m_CmdList->SetPipelineState( cull.VobCullCasterPSO.Get() );
     m_CmdList->SetComputeRootSignature( cull.VobCullRootSig.Get() );
     m_CmdList->SetComputeRootShaderResourceView( 1, scene.Records()->GetGPUVirtualAddress() );
@@ -616,7 +617,7 @@ bool D3D12GraphicsEngine::CullGpuSceneCasters( const GpuSceneCasterView* views, 
     for ( UINT c = 0; c < count; ++c ) {
         if ( !views[c].Active ) continue;
         cb.ViewProj = views[c].CullViewProj;
-        cb.MinMeshSize = views[c].MinMeshSize;
+        cb.MinMeshSizeBits = std::bit_cast<uint32_t>( views[c].MinMeshSize );
         cb.OutdoorRadius = views[c].OutdoorRadius;
         cb.SmallRadius = views[c].SmallRadius;
         cb.MobRadius = views[c].MobRadius;
@@ -730,7 +731,7 @@ bool D3D12GraphicsEngine::CullGpuScenePoints( const GpuScenePointView* views, UI
     for ( UINT c = 0; c < count; ++c ) {
         cb.CamPosWS = views[c].Center;
         cb.OutdoorRadius = views[c].Radius;
-        cb.MinMeshSize = views[c].MinSizePerDistance;
+        cb.MinMeshSizeBits = std::bit_cast<uint32_t>( views[c].MinSizePerDistance );
         cb.OutputOffset = c * D3D12GpuScene::kPointInstanceCapacity;
         m_CmdList->SetComputeRoot32BitConstants( 0, kVobCullConstants, &cb, 0 );
         m_CmdList->SetComputeRootUnorderedAccessView( 4, counts + c * scene.PointCountsStride() );

@@ -679,7 +679,9 @@ namespace
 
 void GothicAPI::ProcessVobAnimation( zCVob* vob, zTAnimationMode aniMode, VobInstanceInfo& vobInstance ) {
     if ( Engine::GAPI->GetRendererState().RendererSettings.WindQuality == GothicRendererSettings::EWindQuality::WIND_QUALITY_ADVANCED ) {
-        vobInstance.windStrenth = std::max<float>( 0.1f, vob->GetVisualAniModeStrength() ) * vobAnimation_WindStrength;
+        // The GPU scene keeps its instances, so there the frame's strength comes with the wind constants (gustPower)
+        vobInstance.windStrenth = std::max<float>( 0.1f, vob->GetVisualAniModeStrength() )
+            * ( Engine::IsModernBackend() ? 1.0f : vobAnimation_WindStrength );
     }
 }
 
@@ -7095,6 +7097,7 @@ XRESULT GothicAPI::SaveMenuSettings( const std::string& file ) {
     WritePrivateProfileStringA( "Display", "MSAASamples", to_string_locale_independent( s.MSAASamples ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WindQuality", to_string_locale_independent( s.WindQuality ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WindStrength", to_string_locale_independent( s.GlobalWindStrength ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "Display", "WindGusts", float_to_string( s.WindGusts, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WaterWaves", to_string_locale_independent( (int)s.WaterWaves ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "SoftAlphaEdges", to_string_locale_independent( s.SoftAlphaEdges ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "ObjectMaterialWaves", to_string_locale_independent( s.ObjectMaterialWaves ? TRUE : FALSE ).c_str(), ini.c_str() );
@@ -7508,6 +7511,7 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
 
         s.WindQuality = GetPrivateProfileIntA( "Display", "WindQuality", 0, ini.c_str() );
         s.GlobalWindStrength = GetPrivateProfileFloatA( "Display", "WindStrength", ds.GlobalWindStrength, ini );
+        s.WindGusts = std::clamp( GetPrivateProfileFloatA( "Display", "WindGusts", ds.WindGusts, ini.c_str() ), 0.0f, 2.0f );
         // The legacy WaterWaveAnimation bool turned on what is now the D3D11 mode
         const int legacyWaterWaves = GetPrivateProfileBoolA( "Display", "WaterWaveAnimation", false, ini )
             ? GothicRendererSettings::WATER_WAVES_D3D11 : ds.WaterWaves;

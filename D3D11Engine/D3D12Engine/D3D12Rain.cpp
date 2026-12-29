@@ -15,6 +15,7 @@
 #include "../oCGame.h"
 #include "../GSky.h"
 #include "../zCSkyController_Outdoor.h"
+#include "../WindAnimation.h"
 #include "../DDSArrayLoader.h"
 #include "../ThreadPool.h"
 #include "../Toolbox.h"
@@ -37,6 +38,16 @@ namespace {
     const float2 snowScale( 3.0f, 3.0f );
     const float2 rainScale( 30.0f / 10.0f, 30.0f / 2.0f );
     constexpr float kSnowSpeedFactor = 0.15f;
+
+    /** RainGlobalVelocity plus the gust at the camera. The occlusion map keeps the plain one: it is rarely redrawn. */
+    XMFLOAT3 GustyRainVelocity( bool snow ) {
+        XMFLOAT3 v = Engine::GAPI->GetRendererState().RendererSettings.RainGlobalVelocity;
+        const XMFLOAT2 slant = GetGustRainSlant();
+        const float fall = std::abs( v.y ) * ( snow ? 0.6f : 1.0f );
+        v.x += slant.x * fall;
+        v.z += slant.y * fall;
+        return v;
+    }
 
     bool IsSnowWeather() {
         return Engine::GAPI->IsSnowingWeather();
@@ -233,7 +244,7 @@ void D3D12GraphicsEngine::AdvanceRain() {
     // The step below goes by the frame rate, so game time standing still (GothicAutomation's clock step) needs its own check.
     if ( !(state.RendererSettings.RainMoveParticles && !Engine::GAPI->IsGamePaused() && Engine::GAPI->GetDeltaTime() > 0.0f) ) return;
 
-    auto velocity = state.RendererSettings.RainGlobalVelocity;
+    XMFLOAT3 velocity = GustyRainVelocity( IsSnowWeather() );
     if ( IsSnowWeather() ) {
         velocity = XMFLOAT3( velocity.x * kSnowSpeedFactor, velocity.y * kSnowSpeedFactor, velocity.z * kSnowSpeedFactor );
     }
@@ -299,7 +310,7 @@ void D3D12GraphicsEngine::DrawRainParticles() {
     // that composes correctly with Rain.hlsl's mul(vec, ViewProj).
     XMStoreFloat4x4( &viewProj, XMMatrixMultiply( XMLoadFloat4x4( &projM ), XMLoadFloat4x4( &viewM ) ) );
 
-    auto velocity = state.RendererSettings.RainGlobalVelocity;
+    const XMFLOAT3 velocity = GustyRainVelocity( isSnow );
     XMFLOAT3 rainDir( 0.0f, -1.0f, 0.0f );
     XMVECTOR velVec = XMLoadFloat3( &velocity );
     if ( XMVectorGetX( XMVector3LengthSq( velVec ) ) > 0.0001f ) {

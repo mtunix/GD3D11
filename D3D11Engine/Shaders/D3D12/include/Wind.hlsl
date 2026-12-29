@@ -1,5 +1,6 @@
 #ifndef D3D12_WIND_HLSL
 #define D3D12_WIND_HLSL
+#include "../../include/WindGust.h"
 // Local-space wind sway ported verbatim (math-for-math) from the D3D11 SHD_WIND/SHD_INFLUENCE blocks in
 // Shaders/VS_ExInstancedObj.hlsl. Pure functions taking explicit parameters (no globals) so any D3D12 shader
 // can reuse them without having to declare an identical constant buffer — the caller owns its own WindCB.
@@ -7,7 +8,7 @@
 static const float kWindTrunkStiffness = 0.12f;   // bottom 12% of height stays put, tree-trunk-like
 static const float kWindPhaseVariation = 0.40f;
 static const float kWindStrengthMult   = 16.0f;   // internal scale-up of the CPU windStrength value
-// D3D12RayTracing.cpp's SwayReach mirrors kWindStrengthMult, the wave peak and kHeroAffectStrength
+// WindGust.h's GustReach mirrors kWindStrengthMult and the wave peak, D3D12RayTracing.cpp kHeroAffectStrength
 static const float kWindPI2            = 6.283185f;
 
 float WindInstancePhaseOffset( float4x4 instMatrix, float maxHeightValue )
@@ -51,7 +52,8 @@ float WindInstancePhaseOffset( float3x4 instMatrix, float maxHeightValue )
     return frac( sin( seed ) * 43758.5453 ) * kWindPhaseVariation;
 }
 
-float3 ApplyTreeWindEx( float3 localPos, float3 direction, float heightNorm, float timeSec, float3x4 instMatrix, float maxHeightValue, float windStrength, bool smooth )
+// lean: how far a gust bends the top downwind (units); flutter: the extra trembling in it, 0..1; size: GustSize.
+float3 ApplyTreeWindEx( float3 localPos, float3 direction, float heightNorm, float timeSec, float3x4 instMatrix, float maxHeightValue, float windStrength, float lean, float flutter, float size, bool smooth )
 {
     float shouldAffect   = saturate( sign( heightNorm - kWindTrunkStiffness + 0.0001f ) );
     float instancePhase  = WindInstancePhaseOffset( instMatrix, maxHeightValue ) * kWindPI2;
@@ -64,18 +66,20 @@ float3 ApplyTreeWindEx( float3 localPos, float3 direction, float heightNorm, flo
     float topSmoothing   = smoothstep( 0.7, 0.9, adjustedHeight );
     float combinedWave   = ( mainWave + secondaryWave * 0.5 ) * ( 1.0 - topSmoothing * 0.3 ) + inertiaEffect * topSmoothing;
     float leafTurbulence = ( sin( timeSec * 4.0 + localPos.x * 15.0 ) + cos( timeSec * 3.7 + localPos.z * 12.0 ) ) * 0.05 * topSmoothing;
+    leafTurbulence = leafTurbulence * ( 1.0 + 3.0 * flutter )
+        + sin( timeSec * 5.3 + dot( localPos, float3( 0.011, 0.006, 0.013 ) ) + instancePhase * 2.0 ) * flutter * GustFlutter( size );
     if ( smooth ) leafTurbulence = 0;   // per-vertex noise: no coherent gradient for normal probes
 
     // `direction` is the WORLD wind direction but the offset is added in object space and then goes through the
     // instance matrix (world = mul( M, p )), which rotated it by each instance's yaw. World -> local for a direction is
     // mul( d, M ) (the transpose, for rotation * uniform scale); normalize keeps the world amplitude at scale * |offset|.
     float3 dirLocal = normalize( mul( direction, (float3x3)instMatrix ) );
-    return dirLocal * windStrength * kWindStrengthMult * ( combinedWave + leafTurbulence ) * heightFactor;
-}
-
-float3 ApplyTreeWind( float3 localPos, float3 direction, float heightNorm, float timeSec, float3x4 instMatrix, float maxHeightValue, float windStrength )
-{
-    return ApplyTreeWindEx( localPos, direction, heightNorm, timeSec, instMatrix, maxHeightValue, windStrength, false );
+    float3 offset = dirLocal * windStrength * kWindStrengthMult * ( combinedWave + leafTurbulence ) * heightFactor;
+    // The bend goes along the ground and a little down, as a stem keeps its length. A tree bends as a whole, not just at its thin top.
+    if ( lean > 0 )
+        offset += normalize( mul( float3( direction.x, -0.2 * length( direction.xz ), direction.z ), (float3x3)instMatrix ) )
+            * ( lean * pow( adjustedHeight, 2.6 - 0.25 * ( size - 1.0 ) ) );
+    return offset;
 }
 
 float3 ApplyHeroInfluence( float3 playerPosWS, float3 vertexLocalPos, float minHeightValue, float maxHeightValue, float4x4 instWorldMatrix )

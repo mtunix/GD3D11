@@ -53,8 +53,8 @@ uint4 SnowGridLoad4( uint a ) { ByteAddressBuffer records = GD_HEAP( SnowGridSlo
 cbuffer WindCB : register( b4 )
 {
     float3 WindDir;        float WindGlobalTime;
-    float  WindMinHeight;  float WindMaxHeight;   float WindPrevGlobalTime; float _windPad0;
-    float3 WindPlayerPos;  float _windPad1;
+    float  WindMinHeight;  float WindMaxHeight;   float WindPrevGlobalTime; uint WindGustOffset;
+    float3 WindPlayerPos;  uint WindGustPower;
 };
 
 static const uint VIS_GB_NORMALS  = 1u << 8;
@@ -231,15 +231,11 @@ VisVerts WorldVerts( VisWorldRef ref )
 VisVerts VobVerts( VisVobRef ref, uint2 v )
 {
     const uint mat = ref.mat;
-    VobWindParams w;
-    w.Dir = WindDir;
-    w.PlayerPos = WindPlayerPos;
-    w.MinHeight = ref.heights.x;
-    w.MaxHeight = ref.heights.y;
     const GD_HEAP_BAB_T ib = GD_HEAP_BAB( VobIbSlot );
     const GD_HEAP_BAB_T vb = GD_HEAP_BAB( VobVbSlot );
     const uint3 tri = VisArenaTriangle( ib, ref.startIndex, ref.baseVertex, v.y & 0xFFFFu );
     const VobInstance inst = LoadVobInstance( VisVobInst, InstanceStride, ref.instance );
+    const VobWindParams w = MakeVobWind( WindDir, WindPlayerPos, ref.heights, WindGustOffset, WindGustPower, inst.wind, inst.world );
     const float3x3 r = (float3x3)inst.world;
     VisVerts t;
     // Written out per vertex for the same reason as WorldVerts.

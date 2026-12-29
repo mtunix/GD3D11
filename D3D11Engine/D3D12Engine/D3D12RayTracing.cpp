@@ -13,6 +13,7 @@
 #include "../GothicAPI.h"
 #include "../WorldObjects.h"
 #include "../WorldMeshSection.h"
+#include "../WindAnimation.h"
 #include "../zCMaterial.h"
 #include "../zCTexture.h"
 #include "../TextureHeaders.h"
@@ -100,7 +101,7 @@ namespace {
     struct RtSceneCBData {
         XMFLOAT3 CamPos; float OutdoorRadius;
         float SmallRadius, IndoorRadius, MobRadius; UINT VisualCount;
-        UINT OutputBase, Budget, GeomBase, Pad;
+        UINT OutputBase, Budget, GeomBase, GustPower;
     };
     static_assert( sizeof( RtSceneCBData ) == 48, "RtSceneCBData must match RtSceneInstances.hlsl's RtSceneCB" );
     static_assert( D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE == 0x8, "RtSceneInstances.hlsl writes the flag literally" );
@@ -801,10 +802,10 @@ struct D3D12RayTracing::Impl {
     }
 
     /** How far a swaying instance's drawn vertices can stray from its rest-pose BLAS: twice the peak of Wind.hlsl's
-        tree wind (kWindStrengthMult 16, waves up to 1.4) plus the hero push (kHeroAffectStrength 38), scaled. */
-    static float SwayReach( const VobInstanceInfo& inst ) {
+        tree wind (GustReach) plus the hero push (kHeroAffectStrength 38), scaled. */
+    static float SwayReach( const VobInstanceInfo& inst, float height ) {
         if ( inst.windStrenth <= 0.0f && inst.canBeAffectedByPlayer <= 0.0f ) return 0.0f;
-        const float local = std::max( inst.windStrenth, 0.0f ) * 16.0f * 1.4f + ( inst.canBeAffectedByPlayer > 0.0f ? 38.0f : 0.0f );
+        const float local = WindSwayReach( inst.windStrenth, height ) + ( inst.canBeAffectedByPlayer > 0.0f ? 38.0f : 0.0f );
         float scaleSq = 0.0f;
         for ( int c = 0; c < 3; ++c ) {
             const float x = inst.world.m[0][c], y = inst.world.m[1][c], z = inst.world.m[2][c];
@@ -869,7 +870,7 @@ struct D3D12RayTracing::Impl {
             vb.FrameRecordBase = first;
         }
         for ( const VobInstanceInfo& inst : instances )
-            AddInstance( vb.Mem.Address, &inst.world._11, vb.FrameRecordBase, inst.color, mask, SwayReach( inst ) );
+            AddInstance( vb.Mem.Address, &inst.world._11, vb.FrameRecordBase, inst.color, mask, SwayReach( inst, visual->BBox.Max.y - visual->BBox.Min.y ) );
     }
 
     void AddAttachments( FrameSlot& s, std::span<const FrameAttachDraw> draws ) {
@@ -1422,6 +1423,7 @@ struct D3D12RayTracing::Impl {
         cb.OutputBase = InstanceCount;
         cb.Budget = budget;
         cb.GeomBase = kMaxGeoms;
+        cb.GustPower = E.m_WindBuffer.gustPower;
 
         const D3D12PipelineState& p = E.m_Pipelines;
         Cmd()->SetComputeRootSignature( p.RtSceneInstances.RootSig.Get() );

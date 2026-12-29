@@ -115,11 +115,8 @@ float4 PSResolveVob( VS_RESOLVE_OUT input MSAA_COVERAGE_OUT ) : SV_Target
     MatDrawKey = v.x;
 
     const VobInstance inst = LoadVobInstance( VisVobInst, InstanceStride, c.instance );
-    VobWindParams w;
-    w.Dir = WindDir;
-    w.PlayerPos = WindPlayerPos;
-    w.MinHeight = c.windHeights.x;
-    w.MaxHeight = c.windHeights.y;
+    const VobWindParams w = MakeVobWind( WindDir, WindPlayerPos, c.windHeights, WindGustOffset, WindGustPower,
+        attach ? float2( 0, 0 ) : inst.wind, inst.world );
 
     // The three vertices, as VSMain or VSMainAttach output them. Written out per vertex rather than as an
     // [unroll] loop: DXC's SPIR-V path kept that loop, so the arrays lived in scratch memory indexed by the

@@ -976,6 +976,7 @@ struct GothicRendererSettings {
         BloomKnee = 0.5f;
         BloomRadius = 1.0f;
         GlobalWindStrength = 1.0f;
+        WindGusts = 1.0f;
         VegetationAlphaToCoverage = true;
 
         BrightnessValue = 1.0f;
@@ -1564,6 +1565,8 @@ struct GothicRendererSettings {
     int AnisotropicFiltering;
 
     float GlobalWindStrength;
+    // Gusts that travel over the land and follow the weather: 0 = even sway, 1 = normal, 2 = wild. D3D12/Vulkan only.
+    float WindGusts;
     float FogGlobalDensity = 0.0f;
     float FogHeightFalloff = 0.0f;
     float FogHeight = 0.0f;

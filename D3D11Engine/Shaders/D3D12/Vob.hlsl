@@ -7,8 +7,8 @@
 #define WORLD_FIELDS_MATERIAL( F, S ) F( S, uint, MatNormalIndex ) F( S, uint, MatOrmIndex ) F( S, uint, MatDiffuseIndex ) F( S, float, MatAlpha ) F( S, uint, MatDrawKey )
 #endif
 #define WORLD_FIELDS_WIND( F, S ) F( S, float3, WindDir ) F( S, float, WindGlobalTime ) \
-    VOB_WIND_MINMAX_FIELDS( F, S ) F( S, float, WindPrevGlobalTime ) F( S, float, _windPad0 ) \
-    F( S, float3, WindPlayerPos ) F( S, float, _windPad1 )
+    VOB_WIND_MINMAX_FIELDS( F, S ) F( S, float, WindPrevGlobalTime ) F( S, uint, WindGustOffset ) \
+    F( S, float3, WindPlayerPos ) F( S, uint, WindGustPower )
 #define WORLD_FIELDS_SCENEADD( F, S ) F( S, uint, TransparencyFrameAdd )
 #include "include/RootLayout_World.hlsli"
 #include "include/VobCmdStream.hlsl"
@@ -23,8 +23,8 @@ WORLD_CBUFFER( FOG, FogCB )
 // Wind sway for instanced VOBs (flags/foliage). Mirrors D3D11's WindParams cbuffer (VS_ExInstancedObj.hlsl);
 // minHeight/maxHeight are the flat (non-WIND_META_SRV) per-visual bounding-box fallback, refreshed per visual
 // by DrawVobsInstanced before each visual's draw calls (see WindMinHeight/WindMaxHeight below).
-// { float3 WindDir; float WindGlobalTime; float WindMinHeight, WindMaxHeight, WindPrevGlobalTime, _windPad0;
-//   float3 WindPlayerPos; float _windPad1; } (WORLD_FIELDS_WIND above)
+// { float3 WindDir; float WindGlobalTime; float WindMinHeight, WindMaxHeight, WindPrevGlobalTime; uint WindGustOffset;
+//   float3 WindPlayerPos; uint WindGustPower; } (WORLD_FIELDS_WIND above)
 WORLD_CBUFFER( WIND, WindCB )
 
 #include "include/ForwardPlusTypes.hlsl"
@@ -84,29 +84,9 @@ SamplerState smpAoClamp : register(s1);
 // the color pass draws in front of where the (unswayed) prepass depth said it should be.
 // The instance matrices are row_major float3x4 inputs: element k is row k in both DXIL and SPIR-V (DXC's SPIR-V
 // ignores column_major on stage inputs), applied as mul(M, float4(p,1)).
-VobWindParams VobWindFromCB()
+VobWindParams VobWindFromCB( float2 iwind, float3x4 iworld )
 {
-    VobWindParams w;
-    w.Dir = WindDir;
-    w.PlayerPos = WindPlayerPos;
-    w.MinHeight = WindMinHeight;
-    w.MaxHeight = WindMaxHeight;
-    return w;
-}
-
-float3 ApplyVobWindEx( float3 pos, float2 iwind, float3x4 iworld, float time, bool smooth )
-{
-    return VobWindDisplaceEx( pos, iwind, iworld, time, smooth, VobWindFromCB() );
-}
-
-float3 ApplyVobWind( float3 pos, float2 iwind, float3x4 iworld, float time )
-{
-    return VobWindDisplaceEx( pos, iwind, iworld, time, false, VobWindFromCB() );
-}
-
-float3 ApplyVobWindNormal( float3 pos, float3 nrm, float2 iwind, float3x4 iworld, float time )
-{
-    return VobWindNormal( pos, nrm, iwind, iworld, time, VobWindFromCB() );
+    return MakeVobWind( WindDir, WindPlayerPos, float2( WindMinHeight, WindMaxHeight ), WindGustOffset, WindGustPower, iwind, iworld );
 }
 
 struct VS_IN
@@ -157,7 +137,8 @@ VS_OUT VSMain( VS_ENTRY_IN e )
 {
     const VS_IN i = FetchVobVertex( e );
     VS_OUT o;
-    float3 localPos = ApplyVobWind( i.pos, i.iwind, i.iworld, WindGlobalTime );
+    const VobWindParams wind = VobWindFromCB( i.iwind, i.iworld );
+    float3 localPos = VobWindDisplace( i.pos, i.iwind, i.iworld, WindGlobalTime, wind );
 
     float3 worldPos = mul( i.iworld, float4( localPos, 1.0 ) );
     worldPos += ObjectWaveOffset( worldPos, MatDiffuseIndex, false );   // same in VSDepth
@@ -165,7 +146,7 @@ VS_OUT VSMain( VS_ENTRY_IN e )
     o.uv  = i.uv;
     o.col = i.icolor;
     o.wpos = worldPos;
-    o.wnrm = mul( (float3x3)i.iworld, ApplyVobWindNormal( i.pos, i.nrm, i.iwind, i.iworld, WindGlobalTime ) );
+    o.wnrm = mul( (float3x3)i.iworld, VobWindNormal( i.pos, i.nrm, i.iwind, i.iworld, WindGlobalTime, wind ) );
     o.fogDist = distance(worldPos, CamPosWS);
     o.gpSlot = i.igpslot;
     o.light = EngineLightScale( i.igpslot );
@@ -218,7 +199,7 @@ float4 PSMain( VS_OUT i ) : SV_TARGET
     return float4( rgb, GiBounceWeight( rgb, f ) );   // alpha: what SSGI may bounce (no static lights)
 }
 
-// Same per-instance wind fields as VS_IN (see ApplyVobWind) — the depth prepass must sway identically to VSMain,
+// Same per-instance wind fields as VS_IN (see VobWindFromCB) — the depth prepass must sway identically to VSMain,
 // or the color pass's swayed fragments fail the GREATER_EQUAL depth test against an unswayed prepass depth.
 struct VS_DEPTH_IN  { float3 pos : POSITION; float2 uv : TEXCOORD0;
     row_major float3x4 iworld : INSTANCE_WORLD_MATRIX;
@@ -245,7 +226,8 @@ VS_DEPTH_OUT VSDepth( VS_DEPTH_ENTRY_IN e )
     const VS_DEPTH_IN i = FetchVobDepthVertex( e );
     VS_DEPTH_OUT o;
     VOB_CMD_VS_STORE( o );
-    float3 localPos = ApplyVobWind( i.pos, i.iwind, i.iworld, WindGlobalTime );
+    const VobWindParams wind = VobWindFromCB( i.iwind, i.iworld );
+    float3 localPos = VobWindDisplace( i.pos, i.iwind, i.iworld, WindGlobalTime, wind );
     float3 worldPos = mul( i.iworld, float4( localPos, 1.0 ) );
     worldPos += ObjectWaveOffset( worldPos, MatDiffuseIndex, false );
     o.clip = mul( float4( worldPos, 1.0 ), ViewProj );
@@ -569,12 +551,13 @@ VS_GBUF_OUT VSDepthGBuf( VS_GBUF_ENTRY_IN e )
     const VS_GBUF_IN i = FetchVobGBufVertex( e );
     VS_GBUF_OUT o;
     VOB_CMD_VS_STORE( o );
-    float3 localPos = ApplyVobWind( i.pos, i.iwind, i.iworld, WindGlobalTime );
+    const VobWindParams wind = VobWindFromCB( i.iwind, i.iworld );
+    float3 localPos = VobWindDisplace( i.pos, i.iwind, i.iworld, WindGlobalTime, wind );
     float3 worldPos = mul( i.iworld, float4( localPos, 1.0 ) );
     worldPos += ObjectWaveOffset( worldPos, MatDiffuseIndex, false );
     o.clip = mul( float4( worldPos, 1.0 ), ViewProj );
     o.uv   = i.uv;
-    o.wnrm = mul( (float3x3)i.iworld, ApplyVobWindNormal( i.pos, i.nrm, i.iwind, i.iworld, WindGlobalTime ) );
+    o.wnrm = mul( (float3x3)i.iworld, VobWindNormal( i.pos, i.nrm, i.iwind, i.iworld, WindGlobalTime, wind ) );
 #ifdef GBUF_NO_VELOCITY
     o.currClip = 0.0; o.prevClip = 0.0;
 #else
@@ -585,7 +568,7 @@ VS_GBUF_OUT VSDepthGBuf( VS_GBUF_ENTRY_IN e )
     // swaying tree/bush reported only its rigid (usually zero) motion and TAA/FSR resolved the sway as smeared
     // foliage. The hero-push term still uses the CURRENT WindPlayerPos for both evaluations (no previous-frame
     // player position is tracked), which under-reports motion only very close to the player.
-    float3 prevLocalPos = ApplyVobWind( i.pos, i.iwind, i.iworld, WindPrevGlobalTime );
+    float3 prevLocalPos = VobWindDisplace( i.pos, i.iwind, i.iworld, WindPrevGlobalTime, wind );
     float3 prevWorldPos = mul( i.iprev, float4( prevLocalPos, 1.0 ) );
     prevWorldPos += ObjectWaveOffset( prevWorldPos, MatDiffuseIndex, true );
     o.prevClip = mul( float4( prevWorldPos, 1.0 ), PrevViewProj );

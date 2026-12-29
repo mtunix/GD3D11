@@ -6,6 +6,8 @@
 //   CSInstances : one group per scene visual; appends its instances, writes its records and its in-range flag.
 //   CSTail      : the unused rest of the instance budget becomes inactive instances (null BLAS, mask 0).
 
+#include "../include/WindGust.h"
+
 // Mirrors VobCull.hlsl's VobCullVisual (the scene records).
 struct SceneVisual
 {
@@ -82,7 +84,7 @@ cbuffer RtSceneCB : register( b0 )
     uint   OutputBase;      // first instance desc of the scene: the CPU-written ones come before it
     uint   Budget;          // instance descs the TLAS build covers behind OutputBase
     uint   GeomBase;        // first geometry record of the scene; template t's records start at GeomBase + t
-    uint   CbPad;
+    uint   WindPower;       // the wind constants' gustPower (WindAnimation.h)
 };
 
 StructuredBuffer<SceneVisual>   Visuals   : register( t0 );
@@ -105,10 +107,10 @@ bool InRange( SceneVisual v, SceneInstance s )
 }
 
 // D3D12RayTracing.cpp's SwayReach: how far a swaying instance's drawn surface strays from its rest-pose BLAS.
-float SwayReach( SceneInstance s )
+float SwayReach( SceneVisual v, SceneInstance s )
 {
     if ( s.WindStrength <= 0.0 && s.CanBeAffectedByPlayer <= 0.0 ) return 0.0;
-    const float local = max( s.WindStrength, 0.0 ) * 16.0 * 1.4 + ( s.CanBeAffectedByPlayer > 0.0 ? 38.0 : 0.0 );
+    const float local = GustReach( s.WindStrength, UnpackGustPower( WindPower ), v.BBoxMax.y - v.BBoxMin.y ) + ( s.CanBeAffectedByPlayer > 0.0 ? 38.0 : 0.0 );
     const float3 c0 = float3( s.World0.x, s.World1.x, s.World2.x );
     const float3 c1 = float3( s.World0.y, s.World1.y, s.World2.y );
     const float3 c2 = float3( s.World0.z, s.World1.z, s.World2.z );
@@ -116,9 +118,9 @@ float SwayReach( SceneInstance s )
     return local * sqrt( scaleSq ) * 2.0 + 5.0;
 }
 
-void WriteInstance( uint index, SceneInstance s, VisualRt rt, bool mob )
+void WriteInstance( uint index, SceneVisual v, SceneInstance s, VisualRt rt, bool mob )
 {
-    const float reach = SwayReach( s );
+    const float reach = SwayReach( v, s );
     const uint at = index * 64u;
     InstanceDescs.Store4( at,       asuint( s.World0 ) );
     InstanceDescs.Store4( at + 16u, asuint( s.World1 ) );
@@ -167,7 +169,7 @@ void CSInstances( uint3 gid : SV_GroupID, uint gtid : SV_GroupIndex )
         if ( WaveIsFirstLane() ) Feedback.InterlockedAdd( 0, hits, first );
         first = WaveReadLaneFirst( first );
         const uint slot = first + WavePrefixCountBits( inRange );
-        if ( inRange && slot < Budget ) WriteInstance( OutputBase + slot, s, rt, mob );
+        if ( inRange && slot < Budget ) WriteInstance( OutputBase + slot, v, s, rt, mob );
     }
 
     // BLAS geometry g is near template g; its material comes from the caster template, which knows residency.

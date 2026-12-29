@@ -288,6 +288,7 @@ void Registry::RegisterAll( Registry& r ) {
 
     // Fog, sun, wind
     GDX_FLOAT( GlobalWindStrength );
+    GDX_FLOAT( WindGusts ).Range( 0.0f, 2.0f );
     GDX_FLOAT( FogGlobalDensity );
     GDX_FLOAT( FogHeightFalloff );
     GDX_FLOAT( FogHeight );

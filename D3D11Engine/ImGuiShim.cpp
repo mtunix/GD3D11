@@ -2485,6 +2485,8 @@ void ImGuiShim::RenderAdvancedColumn2( GothicRendererSettings& settings, GothicA
 #endif
         {
             ImGui::DragFloat( "WindStrength", &settings.GlobalWindStrength, 0.01f, 0.0f, 0.0f, "%.2f" );
+            if ( Engine::IsModernBackend() )
+                ImGui::DragFloat( "WindGusts", &settings.WindGusts, 0.01f, 0.0f, 2.0f, "%.2f" );
         }
 #endif //BUILD_GOTHIC_2_6_fix
 

@@ -963,6 +963,10 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
 
         ImGui::BeginDisabled( !windEffect );
         SliderFloatRow( "Wind Strength", "##WindStrength", &settings.GlobalWindStrength, 0.1f, 5.0f );
+        if ( IsD3D12() )
+            SliderFloatRow( "Wind Gusts", "##WindGusts", &settings.WindGusts, 0.0f, 2.0f, "%.2f",
+                "Gusts travel over the land: soft on a calm day, stronger before and in the rain, wild in a thunderstorm.\n"
+                "0 = the wind blows evenly." );
         ImGui::EndDisabled();
     }
 

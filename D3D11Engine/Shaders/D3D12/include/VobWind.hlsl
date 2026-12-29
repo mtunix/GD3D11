@@ -10,7 +10,37 @@ struct VobWindParams
     float3 PlayerPos;
     float  MinHeight;   // the visual's bbox, the sway's height mask
     float  MaxHeight;
+    float  Sway;        // sway strength of this instance, the frame's weather and the gust it stands in included
+    float  Lean;
+    float  Flutter;
+    float  Size;
 };
+
+// One gust value per instance, taken at its origin. gustOffset/gustPower: WindCB, packed by UpdateWindAnimation.
+VobWindParams MakeVobWind( float3 dir, float3 playerPos, float2 heights, uint gustOffset, uint gustPower, float2 iwind, float3x4 iworld )
+{
+    VobWindParams w;
+    w.Dir = dir;
+    w.PlayerPos = playerPos;
+    w.MinHeight = heights.x;
+    w.MaxHeight = heights.y;
+    const GustPower power = UnpackGustPower( gustPower );
+    w.Sway = iwind.x * power.Strength;
+    w.Lean = 0;
+    w.Flutter = 0;
+    w.Size = 1;
+    if ( iwind.x > 0 && power.Amount > 0 )
+    {
+        const float2 offset = float2( gustOffset & 0xFFFFu, gustOffset >> 16 ) * ( kGustPeriod / 65536.0 );
+        const float height = max( w.MaxHeight - w.MinHeight, 0.001 );
+        w.Size = GustSize( height, power );
+        const float g = GustOnSize( GustField( iworld._14, iworld._34, offset.x, offset.y ), w.Size );
+        w.Sway = GustSway( iwind.x, power, g, w.Size );
+        w.Lean = GustLean( iwind.x, power, g, height, w.Size );
+        w.Flutter = saturate( power.Amount * g );
+    }
+    return w;
+}
 
 float3 VobWindDisplaceEx( float3 pos, float2 iwind, float3x4 iworld, float time, bool smooth, VobWindParams w )
 {
@@ -27,7 +57,7 @@ float3 VobWindDisplaceEx( float3 pos, float2 iwind, float3x4 iworld, float time,
     {
         float heightRange = max( w.MaxHeight - w.MinHeight, 0.001 );
         float heightNorm  = saturate( ( pos.y - w.MinHeight ) / heightRange );
-        localPos += ApplyTreeWindEx( pos, normalize( w.Dir ), heightNorm, time, iworld, w.MaxHeight, iwind.x, smooth );
+        localPos += ApplyTreeWindEx( pos, normalize( w.Dir ), heightNorm, time, iworld, w.MaxHeight, w.Sway, w.Lean, w.Flutter, w.Size, smooth );
     }
 
     return localPos;

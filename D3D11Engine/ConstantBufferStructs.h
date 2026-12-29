@@ -395,10 +395,10 @@ struct VS_ExConstantBuffer_Wind {
     float minHeight;
     float maxHeight;
     float prevGlobalTime; // globalTime as of the previous frame, for wind-sway motion vectors
-    float padding0;
+    uint32_t gustOffset;  // D3D12/Vulkan: how far the wind carried the gust field, x | z << 16 (WindGust.h)
 
     float3 playerPos;
-    float padding1;
+    uint32_t gustPower;   // D3D12/Vulkan: the weather's wind, see PackGustPower (WindGust.h)
 };
 
 struct ParticlePointShadingConstantBuffer {

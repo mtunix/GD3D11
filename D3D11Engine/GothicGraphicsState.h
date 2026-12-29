@@ -872,6 +872,7 @@ struct GothicRendererSettings {
         SunExtinction = 3.0f;
         WeatherVariety = 1.0f;
         WeatherBias = 0.0f;
+        RainbowStrength = 1.0f;
         FogRange = SwitchG1G2(1.0f, 3.0f);
         EnableHDR = false;
         HDRToneMap = E_HDRToneMap::ToneMap_Simple;
@@ -1399,6 +1400,7 @@ struct GothicRendererSettings {
     bool DynamicWeather;        // each day gets clear, cloudy or overcast weather (needs AtmosphericScattering)
     float WeatherVariety;       // 0..1: how far the daily weather can range
     float WeatherBias;          // -1..1: shifts the overcast estimate (+ = gloomier)
+    float RainbowStrength;      // 0..2: rainbow after rain, 0 = off (needs AtmosphericScattering)
     float TimeOfDayColor;       // D3D12/Vulkan: 0..2 strength of the warm dawn/dusk and cool blue-hour grade
     float SkyCoupling;          // D3D12/Vulkan: 0..1 how far sun, haze, sky light and water follow the scattering sky
     float SunExtinction;        // D3D12/Vulkan (advanced, not saved): air-mass multiplier for the sun's transmittance

@@ -321,6 +321,7 @@ XRESULT GSky::RenderSky() {
     }
     AtmosphereCB.AC_RainFXWeight = Engine::GAPI->GetRainFXWeight();
 
+    UpdateRainbow( LightDir.y );
     UpdateTimeOfDayGrade();
 
     //Engine::GraphicsEngine->DrawSky();
@@ -1295,6 +1296,29 @@ XMFLOAT3 GSky::GradeSunColor( const XMFLOAT3& c ) const {
     if ( !ToDGrade.Active ) return c;
     return XMFLOAT3( ToSrgb( ToLinear( c.x ) * ToDGrade.SunTint.x ), ToSrgb( ToLinear( c.y ) * ToDGrade.SunTint.y ),
         ToSrgb( ToLinear( c.z ) * ToDGrade.SunTint.z ) );
+}
+
+void GSky::UpdateRainbow( float sunHeight ) {
+    constexpr float kRainLinger = 0.04f;   // days until the air is dry again, as long as UpdateWeather's clouds need to break
+
+    RainbowStrength = 0.0f;
+    const auto& settings = Engine::GAPI->GetRendererState().RendererSettings;
+    zCSkyController_Outdoor* sc = Engine::GAPI->GetSceneSkyController();
+    if ( !sc || Engine::GAPI->IsIndoorWorld() ) {
+        RainInAir = 0.0f;
+        return;
+    }
+
+    // Game time, so sleeping through the rain also sleeps through the rainbow
+    const float master = sc->GetMasterTime();
+    const float elapsed = master - RainbowLastMaster;
+    RainbowLastMaster = master;
+    const float rain = Engine::GAPI->IsSnowingWeather() ? 0.0f : Saturate( Engine::GAPI->GetRainFXWeight() );
+    RainInAir = std::max( rain, RainInAir - ( elapsed < 0.0f ? elapsed + 1.0f : elapsed ) / kRainLinger );
+
+    // The bow follows the sun by itself: above 42 degrees it is below the horizon
+    const float clearing = 1.0f - Smoothstep( 0.2f, 0.8f, rain );
+    RainbowStrength = settings.RainbowStrength * Smoothstep( 0.0f, 0.6f, RainInAir ) * clearing * Smoothstep( 0.02f, 0.12f, sunHeight );
 }
 
 /** Overcast model: day-seed target blended overnight, biased by the sky textures, raised by rain, smoothed. */

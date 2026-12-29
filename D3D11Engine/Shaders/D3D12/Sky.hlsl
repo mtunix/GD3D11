@@ -22,6 +22,7 @@
 //--------------------------------------------------------------------------------------
 
 #include "include/AtmosphericScattering.hlsl"   // declares the Atmosphere cbuffer at b1
+#include "../include/Rainbow.hlsl"
 #include "../include/SceneColorDither.hlsl"         // R11G11B10 scene colour: the sky gradient bands without it
 
 cbuffer SkyViewProjCB : register( b0 ) { float4x4 ViewProj; };
@@ -43,6 +44,8 @@ cbuffer SkyMaterialCB : register( b3 )
 
     // rgb = RenderPlanets' color0->color1 tint by moon height, a = its accumulated fade (horizon, fog, rain).
     float4 MoonColor;
+
+    float RainbowStrength;   // GSky::GetRainbowStrength, 0 = no rainbow
 };
 
 SamplerState smpSky  : register( s0 );   // linear WRAP  — the tiling cloud/star layers
@@ -146,6 +149,7 @@ float4 PSMain( VS_OUT i ) : SV_TARGET
 {
     float3 atmoColor = ApplyAtmosphericScatteringSky( GetAtmosphere(), i.worldPos ) * 2.0f;
     atmoColor = ApplySkyLayers( atmoColor, i.worldPos );
+    atmoColor = ApplyRainbow( atmoColor, normalize( i.worldPos - AC_SpherePosition - AC_CameraPos ), AC_LightPos, RainbowStrength );
 	atmoColor *= AC_SkyHorizonFade( GetAtmosphere(), i.worldPos );
 
     return float4( DitherSceneColor( ApplyMoon( atmoColor, i.clip.xy ), uint2( i.clip.xy ) ), 1.0f );

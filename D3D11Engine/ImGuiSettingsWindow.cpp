@@ -803,6 +803,9 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
         "Wet surfaces, puddles and splashes while it rains.", "RainEffects" );
     ImGui::EndDisabled();
 
+    SliderFloatRow( "Rainbow", "##RainbowStrength", &settings.RainbowStrength, 0.0f, 2.0f, "%.2f",
+        "A rainbow opposite the sun when the rain eases off while the sun is up. 0 = off. Needs Atmospheric Scattering." );
+
     CheckRow( "Rain Falls as Snow", &settings.RainAsSnow,
         "Gothic's rain is drawn as snow (falling flakes, no wet ground). The only way to get snow in Gothic 1.", "RainAsSnow" );
     CheckRow( "Ground Snow", &settings.GroundSnow,

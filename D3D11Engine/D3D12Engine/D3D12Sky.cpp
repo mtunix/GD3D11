@@ -51,8 +51,9 @@ namespace {
         float MoonCenterPx[2];
         float MoonHalfSizePx[2];
         float MoonColor[4];
+        float RainbowStrength;     // GSky::GetRainbowStrength
     };
-    static_assert( sizeof( SkyMaterialConsts ) == 12 * sizeof( UINT ), "SkyMaterialCB is 12 root constants" );
+    static_assert( sizeof( SkyMaterialConsts ) == 13 * sizeof( UINT ), "SkyMaterialCB is 13 root constants" );
 
     // GfxTexture -> bindless SRV heap slot, or kNoSkyTexture. GSky's own DDS textures are loaded through the
     // backend-neutral CreateTexture path (so on D3D12 they really are D3D12Textures); a script-supplied
@@ -200,7 +201,8 @@ bool D3D12GraphicsEngine::DrawAtmosphereSkyDome() {
     matCb.MoonColor[1] = moon.Color[1];
     matCb.MoonColor[2] = moon.Color[2];
     matCb.MoonColor[3] = moon.Color[3];
-    m_CmdList->SetGraphicsRoot32BitConstants( 3, 12, &matCb, 0 );                     // b3 SkyMaterialCB
+    matCb.RainbowStrength = sky->GetRainbowStrength();
+    m_CmdList->SetGraphicsRoot32BitConstants( 3, 13, &matCb, 0 );                     // b3 SkyMaterialCB
 
     const D3D12_VIEWPORT vp = { 0.0f, 0.0f, static_cast<float>( m_Resolution.x ), static_cast<float>( m_Resolution.y ), 0.0f, 1.0f };
     const D3D12_RECT     sc = { 0, 0, m_Resolution.x, m_Resolution.y };

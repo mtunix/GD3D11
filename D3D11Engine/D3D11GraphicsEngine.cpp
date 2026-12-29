@@ -8441,6 +8441,7 @@ XRESULT D3D11GraphicsEngine::DrawSky() {
     // Pixels, so they must be in the space SV_POSITION lives in - the scaled (render) resolution, not the
     // backbuffer one.
     MoonCB moonCb = {};
+    moonCb.Rainbow_Strength = sky->GetRainbowStrength();
 
     if ( rendererState.RendererSettings.AtmosphericScattering ) {
         if ( auto loadedWorld = Engine::GAPI->GetLoadedWorldInfo(); loadedWorld && loadedWorld->MainWorld ) {

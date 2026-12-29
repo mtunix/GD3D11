@@ -3,6 +3,7 @@
 //--------------------------------------------------------------------------------------
 
 #include <AtmosphericScattering.h>
+#include <include/Rainbow.hlsl>
 #include <include/SceneColorDither.hlsl>   // R11G11B10 scene colour: the sky gradient bands without it
 
 cbuffer cbPerFrame : register( b0 )
@@ -30,7 +31,8 @@ cbuffer MoonCB : register( b2 )
 	float4 Moon_Color;
 
 	float Moon_RotationAngle;   // radians, clockwise from screen-up - the moon's parallactic tilt
-	float3 Moon_Pad0;
+	float Rainbow_Strength;     // GSky::GetRainbowStrength, 0 = no rainbow
+	float2 Moon_Pad0;
 };
 
 //--------------------------------------------------------------------------------------
@@ -111,6 +113,7 @@ PS_OUTPUT PSMain( PS_INPUT Input )
 	
 	// Apply stars
 	atmoColor += night * 0.4f;
+	atmoColor = ApplyRainbow( atmoColor, normalize( Input.vWorldPosition - AC_SpherePosition - AC_CameraPos ), AC_LightPos, Rainbow_Strength / 2.2f );
 	atmoColor *= AC_SkyHorizonFade( Input.vWorldPosition );
 
 	// Apply the moon, over the stars and ADDITIVELY (zRND_ALPHA_FUNC_ADD, as RenderPlanets draws it), tinted

@@ -190,6 +190,10 @@ public:
         off, indoors or WeatherEnabled false. */
     void UpdateWeather();
 
+    /** Rainbow in the sky dome, 0 = none: builds while the rain eases off, fades over the game hour after it,
+        and needs the sun up. Updated by RenderSky. */
+    float GetRainbowStrength() const { return RainbowStrength; }
+
     /** 0 = clear, 1 = fully overcast; smoothed over real time. */
     float GetOvercast() const { return Overcast; }
 
@@ -266,6 +270,8 @@ public:
     float WeatherOverride = -1.0f;
 
 protected:
+    void UpdateRainbow( float sunHeight );
+
     /** Loads the sky textures */
     XRESULT LoadSkyResources();
 
@@ -296,6 +302,11 @@ protected:
     /** Atmospheric variables */
     AtmosphereConstantBuffer AtmosphereCB;
     AtmosphereSettings Atmosphere;
+
+    /** Rain still in the air (0..1) and the master time it was last updated at, see UpdateRainbow */
+    float RainInAir = 0.0f;
+    float RainbowLastMaster = 0.0f;
+    float RainbowStrength = 0.0f;
 
     /** Dynamic weather state */
     float Overcast = 0.0f;

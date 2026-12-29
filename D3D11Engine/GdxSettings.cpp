@@ -168,6 +168,7 @@ void Registry::RegisterAll( Registry& r ) {
     GDX_FLOAT( LowCloudDistance ).Range( 0.45f, 4.0f );
     GDX_FLOAT( LowCloudSpeed ).Range( 0.0f, 10.0f );
     GDX_FLOAT( LowCloudSunLight ).Range( 0.0f, 4.0f );
+    GDX_FLOAT( LightningFlash ).Range( 0.0f, 2.0f );
     GDX_BOOL( EnableFogZoneVolumes );
     GDX_FLOAT( FogZoneDensity ).Range( 0.0f, 4.0f );
     GDX_FLOAT( FogZoneSpeed ).Range( 0.0f, 10.0f );

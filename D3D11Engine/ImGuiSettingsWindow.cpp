@@ -797,6 +797,13 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
     SliderFloatRow( "Weather Variety", "##WeatherVariety", &settings.WeatherVariety, 0.0f, 1.0f );
     ImGui::EndDisabled();
 
+#ifndef BUILD_GOTHIC_1_08k   // Gothic 1 has no thunderstorms
+    if ( IsD3D12() )
+        SliderFloatRow( "Lightning", "##LightningFlash", &settings.LightningFlash, 0.0f, 2.0f, "%.2f",
+            "Lightning lights up the clouds, the haze and at night the land. Bright flashes: lower it if flashing light\n"
+            "bothers you. 0 = Gothic's plain flash." );
+#endif
+
     CheckRow( "Rain", &settings.EnableRain, nullptr, "Rain" );
     ImGui::BeginDisabled( !settings.EnableRain );
     CheckRow( "Rain Effects", &settings.EnableRainEffects,

@@ -13,6 +13,7 @@
 #include "D3D12RayTracing.h"
 #include "../Engine.h"
 #include "../GothicAPI.h"
+#include "../GSky.h"
 #include "../WorldObjects.h"
 #include "../zCVobLight.h"
 #include "../RHI/GpuDebug.h"
@@ -309,6 +310,12 @@ void D3D12GraphicsEngine::RenderDDGI() {
             const float spacing = DdgiSpacingOf( settings );
             if ( spacing != m_DdgiHistorySpacing ) m_DdgiHistoryValid = false;
             const bool history = m_DdgiHistoryValid;
+            // The probes would glow on long after a strike of lightning, so they pause until it is over
+            if ( history && Engine::GAPI->GetSky()->IsStrikeVisible() ) {
+                m_DdgiPublished = true;
+                UploadDdgiConstants();
+                return;
+            }
 
             const XMFLOAT3 cam = Engine::GAPI->GetCameraPosition();
             const float camArr[3] = { cam.x, cam.y, cam.z };

@@ -859,6 +859,7 @@ struct GothicRendererSettings {
         LowCloudDistance = 1.0f;
         LowCloudSpeed = 1.0f;
         LowCloudSunLight = 1.0f;
+        LightningFlash = 1.0f;
         EnableFogZoneVolumes = true;
         SettingsVersion = 0;
         FogZoneDensity = 1.0f;
@@ -1389,6 +1390,8 @@ struct GothicRendererSettings {
     float LowCloudDistance;     // how far out the clouds start and end
     float LowCloudSpeed;
     float LowCloudSunLight;     // sun glow on cloud tops and through thin cloud
+    // Lightning lights the clouds, the haze and at night the land: 0 = Gothic's plain flash, 1 = normal. D3D12/Vulkan only.
+    float LightningFlash;
     bool EnableFogZoneVolumes;  // Gothic's fog zones as drifting volumetric mist, visible from outside
     // [General] SettingsVersion: the last MigrateSettings() step this ini went through (0 = none / new ini).
     int SettingsVersion;

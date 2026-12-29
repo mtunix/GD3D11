@@ -26,7 +26,7 @@ static const float NIGHT_BRIGHTNESS = 2.0f;
     float AC_RayleighOverScaleDepth; int AC_nSamples; float AC_fSamples; float AC_CameraHeight; \
     float3 AC_CameraPos; float AC_Time; float3 AC_LightPos; float AC_SceneWettness; \
     float3 AC_SpherePosition; float AC_RainFXWeight; \
-    float4 AC_Weather;
+    float4 AC_Weather; float4 AC_Lightning;
 
 // ATMOSPHERE_BINDLESS: no b1 cbuffer; the includer passes AtmosphereData (e.g. from a heap CBV) to every function.
 struct AtmosphereData { ATMOSPHERE_FIELDS };
@@ -57,9 +57,50 @@ AtmosphereData GetAtmosphere()
     a.AC_SpherePosition = AC_SpherePosition;
     a.AC_RainFXWeight = AC_RainFXWeight;
     a.AC_Weather = AC_Weather;
+    a.AC_Lightning = AC_Lightning;
     return a;
 }
 #endif
+
+static const float3 kLightningColor = float3( 0.80f, 0.88f, 1.00f );
+
+// Value noise 0..1 for small coordinates; the four corners' hashes in one go, without integer multiplies. precise: two
+// cells must get the same bits for the corner they share, or the clouds show a hard edge.
+float LightningNoise( float2 p )
+{
+    const float2 i = floor( p );
+    float2 f = p - i;
+    f = f * f * ( 3.0f - 2.0f * f );
+    precise const float4 x = frac( ( i.x + float4( 0, 1, 0, 1 ) ) * 0.1031f );
+    precise const float4 y = frac( ( i.y + float4( 0, 0, 1, 1 ) ) * 0.1031f );
+    precise const float4 d = x * ( y + 33.33f ) + y * ( x + 33.33f ) + x * ( x + 33.33f );
+    precise const float4 h = frac( ( x + y + 2.0f * d ) * ( x + d ) );
+    const float2 row = lerp( h.xz, h.yw, f.x );
+    return lerp( row.x, row.y, f.y );
+}
+
+// Storm clouds around the viewer as a strike shows them, about 0.2..1.5; another pattern for every strike
+float LightningBillows( AtmosphereData a, float3 dir )
+{
+    const float2 p = dir.xz * ( 2.6f / ( max( dir.y, 0.0f ) + 0.30f ) ) + a.AC_Lightning.xz * 17.0f;
+    const float n = 0.60f * LightningNoise( p ) + 0.27f * LightningNoise( p * 2.3f + 5.2f ) + 0.13f * LightningNoise( p * 5.1f + 1.7f );
+    return lerp( 0.6f, 0.2f + 1.3f * smoothstep( 0.25f, 0.75f, n ), saturate( dir.y * 5.0f ) );   // haze toward the horizon
+}
+
+// Light a strike scatters into the haze along a view ray, brighter toward it. Gamma space, as the fog colours. The far
+// haze stands for the clouds it hides, so it shows their shape.
+float3 LightningHaze( AtmosphereData a, float3 viewRay )
+{
+    [branch] if ( a.AC_Lightning.w <= 0.0f ) return 0.0f;
+    const float dist = length( viewRay );
+    const float3 dir = viewRay / max( dist, 1.0f );
+    const float c = dot( dir, a.AC_Lightning.xyz );
+    const float far = saturate( dist / 8000.0f - 0.5f );
+    float billows = 1.0f;
+    [branch] if ( far > 0.0f ) billows = lerp( 1.0f, LightningBillows( a, dir ), far );
+    const float lobe = exp2( ( c - 1.0f ) * 4.0f ), core = exp2( ( c - 1.0f ) * 30.0f );
+    return kLightningColor * ( a.AC_Lightning.w * ( 0.03f + billows * ( 0.16f * lobe + 0.20f * core ) ) );
+}
 
 // 1 / wavelength^4 by multiplies: pow() costs a log and an exp per channel
 float3 AC_InvWavelength4( AtmosphereData a )

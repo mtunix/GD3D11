@@ -809,6 +809,10 @@ float3 ComputeSunLightingPBR( float3 wpos, float3 N, float3 albedo, float vertLi
     // around it (min), so after dusk a covered spot falls to the moonlit street's level. The cover level must not be
     // the night level itself: the map cannot tell a room from an eave, and walls under town eaves went black at noon.
     float geoVis = SampleSkyVisibility( wpos, N );
+    // A strike's night fill is weaker in rooms: no open sky above, or (ceilings, right under the roof) hardly any baked
+    // light. Up here because doing it at the end kept both values alive and cost foliage 13 %.
+    const float nightOpen = min( geoVis >= 0.0 ? geoVis : 1.0, smoothstep( 0.1, 0.35, vertLighting ) );
+    const float3 nightLight = SrgbToLinear( NightFill ) * lerp( NightFillCovered, 1.0, nightOpen );
     float flatAmbient = AmbientStrength * sunLum;
     if ( geoVis >= 0.0 ) flatAmbient = lerp( min( IndoorAmbientStrength, flatAmbient ), flatAmbient, geoVis );
     float3 ambientSun = albedo * flatAmbient * shadowAO * ssao;
@@ -880,7 +884,7 @@ float3 ComputeSunLightingPBR( float3 wpos, float3 N, float3 albedo, float vertLi
     float3 directSun = PBR_DirectLighting( albedo, sunCol, N, V, L, roughness, metallic, sunAtten, SunSpecularEnabled * sunSpecScale );
 
     // Indirect night light (flat, like D3D11), so faces the moon misses don't sink to black
-    float3 nightFill = albedo * SrgbToLinear( NightFill ) * worldAO;
+    float3 nightFill = albedo * nightLight * worldAO;
     float3 lit = ambientSun + directSun + nightFill;
 
     [branch] if ( backlitClass != 0u && BacklitStrength > 0.0 && SunIntensity > 0.0 )

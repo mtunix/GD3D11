@@ -7,6 +7,7 @@
 #include "oCGame.h"
 #include "zCMaterial.h"
 #include "zCMesh.h"
+#include "zCPolyStrip.h"
 #include "zCPolygon.h"
 #include "zCTimer.h"
 #include "zCTexture.h"
@@ -320,6 +321,9 @@ XRESULT GSky::RenderSky() {
         AtmosphereCB.AC_SceneWettness = Engine::GAPI->GetSceneWetness();
     }
     AtmosphereCB.AC_RainFXWeight = Engine::GAPI->GetRainFXWeight();
+    const XMFLOAT3& strike = Lightning.GetSkyDirection();
+    AtmosphereCB.AC_Lightning = float4( strike.x, strike.y, strike.z,
+        Engine::GAPI->IsIndoorWorld() ? 0.0f : Lightning.GetSkyLight() * Engine::GAPI->GetRendererState().RendererSettings.LightningFlash );
 
     UpdateTimeOfDayGrade();
 
@@ -485,6 +489,9 @@ float3 GSky::GetSunColor() {
     Deliberately moon-only: the scattering dome already renders the sun as the Mie forward-scattering lobe, so
     also stamping the fixed-function sun sprite on top would double it. */
 MoonLightInfo GSky::GetMoonLight() {
+    // How much of Gothic's flash a strike adds from all sides
+    constexpr float kLightningDayFill = 0.75f, kLightningNightFill = 0.92f;
+    constexpr float kLightningCoveredFill = 0.30f;   // at night under a roof
     // Direct moonlight stays small next to the night base; the fill keeps unlit faces off pure black.
     constexpr float kMoonLightStrength = 0.14f;
     constexpr XMFLOAT3 kNightFillColor = { 0.34f * 0.035f, 0.40f * 0.035f, 0.52f * 0.035f };
@@ -523,16 +530,46 @@ MoonLightInfo GSky::GetMoonLight() {
     const XMFLOAT3 nightFill = GradeNightColor( kNightFillColor );
     out.NightFill = XMFLOAT3( nightFill.x * night, nightFill.y * night, nightFill.z * night );
     // ZenGin's lightning flash (ADDSMOOTH on outdoor polys) rides the same outdoor fill, so every backend gets it
-    if ( sc->IsLightningFlashing() ) {
-        constexpr XMFLOAT3 kLightningFlash = { 0.55f, 0.60f, 0.70f };
-        out.NightFill = XMFLOAT3( out.NightFill.x + kLightningFlash.x, out.NightFill.y + kLightningFlash.y, out.NightFill.z + kLightningFlash.z );
+    constexpr XMFLOAT3 kLightningFlash = { 0.55f, 0.60f, 0.70f };
+    float flash = sc->IsLightningFlashing() ? 1.0f : 0.0f;
+    const float lightning = Engine::GAPI->GetRendererState().RendererSettings.LightningFlash;
+    // A strike flickers and fades; at night the fill keeps the sides away from it readable, but houses stay dark.
+    // The low exponent (NightFill is gamma-space) keeps the land from going black while the clouds still glow.
+    if ( Engine::IsModernBackend() && lightning > 0.0f ) {
+        const float strike = Lightning.GetStrikeLight() * lightning;
+        flash = std::lerp( strike * kLightningDayFill, std::pow( strike, 0.3f ) * kLightningNightFill, night );
+        const float covered = flash * std::lerp( 1.0f, kLightningCoveredFill / kLightningNightFill, night );
+        if ( flash > 0.0f )
+            out.NightFillCovered = std::pow( ( out.NightFill.y + kLightningFlash.y * covered ) / ( out.NightFill.y + kLightningFlash.y * flash ), 2.2f );
     }
+    out.NightFill = XMFLOAT3( out.NightFill.x + kLightningFlash.x * flash, out.NightFill.y + kLightningFlash.y * flash, out.NightFill.z + kLightningFlash.z * flash );
     out.GlintVisibility = out.AboveHorizonFade * night * fog * ( 1.0f - rain );
     out.DiscVisibility = out.AboveHorizonFade * fog * ( 1.0f - rain );
     return out;
 }
 
+void GSky::UpdateLightning( float dt ) {
+    zCSkyController_Outdoor* sc = Engine::GAPI->GetSceneSkyController();
+    const bool storm = sc && !Engine::GAPI->IsIndoorWorld() && sc->IsThunderstorm()
+        && Engine::GAPI->GetRendererState().RendererSettings.LightningFlash > 0.0f;
+    Lightning.Update( dt, storm, storm && sc->IsLightningFlashing() );
+}
+
+void GSky::AddThunderBolt( zCPolyStrip* bolt ) {
+    const zTBBox3D& box = bolt->GetInstanceData()->bbox3D;
+    const XMFLOAT3 cam = Engine::GAPI->GetCameraPosition();
+    Lightning.AddBolt( bolt, XMFLOAT3( ( box.Min.x + box.Max.x ) * 0.5f - cam.x, ( box.Min.y + box.Max.y ) * 0.5f - cam.y,
+        ( box.Min.z + box.Max.z ) * 0.5f - cam.z ) );
+}
+
+float GSky::GetLightningLight() {
+    // By day the sun stays the main light, the flash only fills
+    if ( AtmosphereCB.AC_LightPos.y > 0.0f || Engine::GAPI->IsIndoorWorld() ) return 0.0f;
+    return Lightning.GetDirectLight() * Engine::GAPI->GetRendererState().RendererSettings.LightningFlash;
+}
+
 XMFLOAT3 GSky::GetMainLightDirection() {
+    if ( GetLightningLight() > 0.0f ) return Lightning.GetLandDirection();
     const MoonLightInfo moon = GetMoonLight();
     if ( moon.IsMainLight ) return moon.Direction;
     const auto& sun = AtmosphereCB.AC_LightPos;
@@ -540,7 +577,7 @@ XMFLOAT3 GSky::GetMainLightDirection() {
 }
 
 bool GSky::IsMainLightUp() {
-    return AtmosphereCB.AC_LightPos.y > 0.0f || GetMoonLight().IsMainLight;
+    return AtmosphereCB.AC_LightPos.y > 0.0f || GetLightningLight() > 0.0f || GetMoonLight().IsMainLight;
 }
 
 bool GSky::AreLowCloudsVisible() {

@@ -135,7 +135,7 @@ float3 TransparencyFogColor( HeightfogData hf, AtmosphereData atmo, float3 world
     fogColor = lerp( fogColor, hf.NightFog.w > 0.5 ? hf.NightFog.rgb : float3( 0.12, 0.18, 0.27 ), saturate( -atmo.AC_LightPos.y * 4.0 ) );
     const float darkness = 2.5 - max( atmo.AC_LightPos.y, 0.0 ) * 0.8;
     const float3 fogRgb = SkyCoupledHaze( atmo, saturate( fogColor / darkness ), worldPos - hf.CameraPosition, hf.SkyHaze, 1.0 );
-    return saturate( fogRgb + sunGlow );
+    return saturate( fogRgb + sunGlow + LightningHaze( atmo, worldPos - hf.CameraPosition ) );
 }
 
 float3 ApplyTransparencyFog( TransparencyFrameData tf, uint mode, float3 color, float3 worldPos )

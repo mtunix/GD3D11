@@ -115,6 +115,27 @@ float3 ApplySkyLayers( float3 atmoColor, float3 worldPos )
     return atmoColor;
 }
 
+// A strike lights the clouds from inside: bright around it, faint over the rest, shaped by the cloud texture so that it
+// never shows as a disc.
+float3 CloudLightning( float3 worldPos )
+{
+    const float3 dir = normalize( worldPos - AC_SpherePosition - AC_CameraPos );
+    const float c = dot( dir, AC_Lightning.xyz );
+    float thick = 0.5f, billows = 0.5f;
+    if ( CloudIndex != 0xFFFFFFFF )
+    {
+        Texture2D<float4> cloudTex = GD_HEAP( CloudIndex );
+        const float2 uv = 0.5f + worldPos.xz / 200000.0f + frac( AC_Time * 0.001f );
+        thick = cloudTex.Sample( smpSky, uv ).a;
+        billows = cloudTex.Sample( smpSky, uv * 2.7f + 0.37f ).a;
+    }
+    // Toward the horizon it is the haze that shows, as bright as in front of the land (LightningHaze)
+    const float body = LightningBillows( GetAtmosphere(), dir )
+        * lerp( 1.0f, saturate( 0.45f + 0.8f * thick * ( 0.3f + billows ) ), saturate( dir.y * 5.0f ) );
+    const float core = exp2( ( c - 1.0f ) * 40.0f ), lobe = exp2( ( c - 1.0f ) * 5.0f );
+    return SrgbToLinear( kLightningColor ) * ( AC_Lightning.w * body * ( 0.75f * core * body + 0.33f * lobe + 0.02f ) );
+}
+
 // The moon, composited on top of the sky the way RenderPlanets draws planets[1]: ADDITIVELY
 // (zRND_ALPHA_FUNC_ADD), tinted by the height-interpolated vertex colour, over the stars.
 //
@@ -146,6 +167,7 @@ float4 PSMain( VS_OUT i ) : SV_TARGET
 {
     float3 atmoColor = ApplyAtmosphericScatteringSky( GetAtmosphere(), i.worldPos ) * 2.0f;
     atmoColor = ApplySkyLayers( atmoColor, i.worldPos );
+    [branch] if ( AC_Lightning.w > 0.0f ) atmoColor += CloudLightning( i.worldPos );
 	atmoColor *= AC_SkyHorizonFade( GetAtmosphere(), i.worldPos );
 
     return float4( DitherSceneColor( ApplyMoon( atmoColor, i.clip.xy ), uint2( i.clip.xy ) ), 1.0f );

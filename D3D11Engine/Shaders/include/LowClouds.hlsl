@@ -287,6 +287,16 @@ float4 ComputeLowCloudVolume( float3 cameraWorld, float3 rayDir, float cameraDis
     // Beer-powder: dark crinkled edges when the light is behind the viewer, none when looking into it
     float powderStrength = 0.75f * saturate( 0.5f - 0.5f * cosTheta );
     const float3 phase = LowCloudPhase3( cosTheta );
+#ifdef LOW_CLOUD_LIGHTNING
+    // A strike glows inside the clouds: bright around it, faint over the rest
+    float3 strikeLight = 0.0f;
+    [branch] if ( AC_Lightning.w > 0.0f )
+    {
+        const float strikeCos = dot( rayDir, AC_Lightning.xyz );
+        strikeLight = LowCloudToLinear( kLightningColor ) * ( AC_Lightning.w * LightningBillows( GetAtmosphere(), rayDir )
+            * ( 0.015f + 0.09f * exp2( ( strikeCos - 1.0f ) * 5.0f ) + 0.30f * exp2( ( strikeCos - 1.0f ) * 40.0f ) ) );
+    }
+#endif
 
     float densityScale = LowCloudDensityScale();
 
@@ -326,6 +336,9 @@ float4 ComputeLowCloudVolume( float3 cameraWorld, float3 rayDir, float cameraDis
             sampleLight += lightColor * LowCloudLightEnergy( lightDepth, phase ) * powder * 0.45f;
         }
         sampleLight = lerp( sampleLight, hazeColor, 0.35f * smoothstep( 0.25f, 0.9f, sampleDistance / farFadeEnd ) );
+#ifdef LOW_CLOUD_LIGHTNING
+        sampleLight += strikeLight * ( 0.35f + 1.3f * saturate( density * 2.0f ) );   // the thick parts stand out
+#endif
 
         float sampleAlpha = 1.0f - exp( -density * fade * LOW_CLOUD_EXTINCTION * stepLength );
         float weight = sampleAlpha * transmittance;

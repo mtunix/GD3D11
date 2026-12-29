@@ -14,6 +14,7 @@
 #include <d3dx12_barriers.h>
 #include "../Engine.h"
 #include "../GothicAPI.h"
+#include "../GSky.h"
 #include "../zCView.h"
 #include "../zCWorld.h"
 #include "../ImGuiShim.h"
@@ -2988,6 +2989,8 @@ XRESULT D3D12GraphicsEngine::OpenFrame() {
     RefreshDefaultOrmSlot();
     if ( !Engine::GAPI->IsGamePaused() )
         UpdateWindAnimation( m_WindBuffer );   // advances windDir/globalTime; DrawVobsInstanced fills min/maxHeight/playerPos
+    if ( GSky* sky = Engine::GAPI->GetSky() )
+        sky->UpdateLightning( Engine::GAPI->IsGamePaused() ? 0.0f : Engine::GAPI->GetFrameTimeSec() );
     m_CurrentTexture = nullptr;
     // NATIVE size: default viewport for the 2D/UI path, which draws onto the already-upscaled display
     // target. Every 3D pass sets its own render-res viewport.

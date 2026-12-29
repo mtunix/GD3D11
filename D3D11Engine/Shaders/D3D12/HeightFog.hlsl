@@ -255,7 +255,7 @@ float4 ComputeHeightFog( float2 texcoord, out float3 glaze )
     fogRgb = SkyCoupledHaze( GetAtmosphere(), fogRgb, posOriginal - HF_CameraPosition, HF_SkyHaze, skyVis );
     // Dawn and dusk: haze toward a low sun forward-scatters its warm light. Covered haze sees no sun.
     float3 sunGlow = TimeOfDaySunGlow( HF_SunGlow.rgb, AC_LightPos, posOriginal - HF_CameraPosition ) * skyVis;
-    fogRgb = saturate( fogRgb + sunGlow );
+    fogRgb = saturate( fogRgb + sunGlow + LightningHaze( GetAtmosphere(), posOriginal - HF_CameraPosition ) * skyVis );
     // The glow is also added over the scene (see FogTerms)
     glaze = HazeGlaze( sunGlow, HF_SunGlow.rgb, HF_Glaze, HF_SkyHaze.x, AC_LightPos, posOriginal - HF_CameraPosition,
         saturate( fog ) * maxFogOpacity, skyVis );

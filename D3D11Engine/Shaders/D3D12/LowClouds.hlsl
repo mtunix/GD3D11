@@ -22,6 +22,7 @@ int2 LowCloudLayerSize()
 #define LOW_CLOUD_CB_REGISTER b2
 #define LOW_CLOUD_BINDLESS_NOISE
 #define LOW_CLOUDS_COMPOSITE
+#define LOW_CLOUD_LIGHTNING
 #include "../include/LowClouds.hlsl"
 #include "../include/LowCloudNoise.hlsl"
 

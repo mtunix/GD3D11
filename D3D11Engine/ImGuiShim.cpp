@@ -1686,6 +1686,13 @@ void RenderAdvancedColumn1( GothicRendererSettings& settings, GothicAPI* gapi ) 
             ImGui::PopID();
         }
 
+#ifndef BUILD_GOTHIC_1_08k   // Gothic 1 has no thunderstorms
+        if ( Engine::IsModernBackend() ) {
+            ImGui::DragFloat( "LightningFlash", &settings.LightningFlash, 0.01f, 0.0f, 2.0f, "%.2f" );
+            ImGui::SetItemTooltip( "Lightning lights the clouds, the haze and at night the land. 0 = Gothic's plain flash." );
+        }
+#endif
+
         ImGui::SeparatorText( "Fog Zones" );
         {
             ImGui::PushID( "FogZoneSettings" );

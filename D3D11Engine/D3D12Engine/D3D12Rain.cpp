@@ -531,7 +531,8 @@ void D3D12GraphicsEngine::UploadWetnessConstants() {
         sky.MoonDir = moon.Direction;
         sky.MoonFade = moon.AboveHorizonFade;
         sky.NightFill = moon.NightFill;
-        sky.MoonMainLight = moon.IsMainLight ? 1.0f : 0.0f;
+        // A strike lights from a wide patch of cloud: the sun's sharp glint on wet ground would glitter
+        sky.MoonMainLight = moon.IsMainLight || gsky->GetLightningLight() > 0.0f ? 1.0f : 0.0f;
         sky.BacklitStrength = set.BacklitVegetation ? 0.5f : 0.0f;
     }
     memcpy( m_ShadowCBMapped[m_FrameIndex] + kWetSkyCbOffset, &sky, sizeof( sky ) );

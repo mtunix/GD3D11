@@ -40,6 +40,8 @@ using Microsoft::WRL::ComPtr;
 #include "D3D12GpuTimers.h"
 #include "D3D12GpuWorld.h"
 
+constexpr float kLightningIntensity = 3.5f;   // a strike's direct light at night, against 1.5 for the noon sun
+
 static_assert( D3D12ShadowMap::kBackBufferMax == D3D12GraphicsEngine::kBackBufferMax,
     "D3D12ShadowMap's per-frame ring array bound must match the engine's" );
 static_assert( kShadowCascades <= D3D12GpuScene::kCasterViewRain, "the GPU scene has a caster region per cascade" );
@@ -641,7 +643,7 @@ void D3D12ShadowMap::ComputeCascadeMatrices() {
 	// ortho Z bounds from the slice + the scene BBox. Replaces the old camera-centred concentric boxes.
 	Engine::GAPI->GetSky()->RenderSky(); // <-- does not render, but calculates atmosphere data like AC_LightPos
 
-	// The sun by day, the moon at night
+	// The sun by day, the moon or a strike of lightning at night
 	const XMFLOAT3 lp = Engine::GAPI->GetSky()->GetMainLightDirection();
 	XMVECTOR rawToSun = XMVector3Normalize( XMLoadFloat3( &lp ) );
 	// SmoothShadowCameraUpdate (mirrors D3D11 CalculateTemporalInterpolatedPosition): ON steps the direction in
@@ -652,6 +654,7 @@ void D3D12ShadowMap::ComputeCascadeMatrices() {
 	if ( !m_SunDirInitialized || XMVectorGetX( XMVector3Dot( XMLoadFloat3( &m_SmoothedSunDir ), rawToSun ) ) < 0.9995f ) {
 		toSun = rawToSun;
 		m_SunDirInitialized = true;
+		m_CascadeMatricesValid = false;   // and no cascade may keep the old light's shadows
 	} else if ( shadowDirSettings.SmoothShadowCameraUpdate ) {
 		const float frequency = std::max( 1.0f, shadowDirSettings.SmoothShadowFrequency );
 		const float blendFactor = std::clamp( frequency / 10000.0f, 0.001f, 0.5f );
@@ -962,6 +965,10 @@ void D3D12ShadowMap::UploadSamplingConstants( bool sunUp ) {
 			cb.SunColor = moon.Tint;
 			cb.SunIntensity = moon.Intensity;
 		}
+		if ( const float strike = sky->GetLightningLight(); strike > 0.0f ) {   // for a moment a strike takes over
+			cb.SunColor = XMFLOAT3( 0.86f, 0.91f, 1.0f );
+			cb.SunIntensity = kLightningIntensity * strike;
+		}
 		cb.AmbientStrength = ambient;
 		cb.WorldAOStrength = set.WorldAOStrength;
 	}
@@ -975,6 +982,8 @@ void D3D12ShadowMap::UploadSamplingConstants( bool sunUp ) {
 	// vertLighting through shadowAO.
 	cb.SkyOccStrength = std::clamp( set.SkyOcclusionStrength, 0.0f, 1.0f );
 	cb.SunSpecularEnabled = ( set.SpecularHighlightsFlags & GothicRendererSettings::SH_SUN ) ? 1.0f : 0.0f;
+	// A strike lights from a wide patch of cloud, so it has no sharp highlight; wet leaves and ground would glitter
+	if ( Engine::GAPI->GetSky()->GetLightningLight() > 0.0f ) cb.SunSpecularEnabled *= 0.1f;
 	memcpy( mapped, &cb, sizeof( cb ) );
 	m_SunLight = { cb.SunColor, cb.SunIntensity, cb.AmbientStrength };
 }

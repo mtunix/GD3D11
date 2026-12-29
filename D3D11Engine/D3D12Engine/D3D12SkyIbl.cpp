@@ -258,7 +258,8 @@ void D3D12GraphicsEngine::RenderSkyIBL() {
     const float sunStrength = set.SunLightStrength
         + ( set.RainSunLightStrength - set.SunLightStrength ) * Engine::GAPI->GetSky()->GetSunDimWeight( rain );
 
-    p.SunDir = m_ShadowMap.GetSunDirWS();
+    // A strike of lightning is over before a new cube would pay off
+    p.SunDir = m_SkyIblValid && Engine::GAPI->GetSky()->GetLightningLight() > 0.0f ? m_SkyLastParams.SunDir : m_ShadowMap.GetSunDirWS();
     const TimeOfDayGrade& tod = Engine::GAPI->GetSky()->GetTimeOfDayGrade();
     p.SunColor = SrgbToLinear3( Engine::GAPI->GetSky()->GradeSunColor( XMFLOAT3( set.SunLightColor.x, set.SunLightColor.y, set.SunLightColor.z ) ) );
     p.SunIntensity = sunUp ? sunStrength * tod.SunIntensityScale : 0.0f;

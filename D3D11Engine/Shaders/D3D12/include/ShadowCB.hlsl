@@ -91,7 +91,8 @@ cbuffer ShadowCB : register(SHADOWCB_REGISTER)
     float4   SnowHeat[8];          // SNOW_HEAT_MAX
     // --- The camera's right and up in world space (kViewAxesCbOffset = 992), PrepareMetalReflections: ZenGinEnvUv
     // FarCascadeFade: 0..1, how far the last cascade has faded into the baked light (SkipFarCascadeIndoors)
-    float3   ViewAxisX;            float FarCascadeFade;   float4 ViewAxisY;
+    // NightFillCovered: the share of NightFill that reaches spots under a roof, 1 except while a strike lights the night
+    float3   ViewAxisX;            float FarCascadeFade;   float3 ViewAxisY;   float NightFillCovered;
 };
 
 #endif // D3D12_SHADOWCB_HLSL

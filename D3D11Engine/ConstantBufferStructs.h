@@ -629,8 +629,9 @@ struct AtmosphereConstantBuffer {
     float AC_RainFXWeight;
 
     float4 AC_Weather;   // x = overcast, yzw = cloud tint rgb
+    float4 AC_Lightning; // D3D12/Vulkan: xyz = direction toward the strike, w = its brightness (0 = none)
 };
-static_assert( sizeof( AtmosphereConstantBuffer ) == 128 );
+static_assert( sizeof( AtmosphereConstantBuffer ) == 144 );
 
 struct CASConstantBuffer {
     FfxUInt32x4 const0;  // CasSetup output

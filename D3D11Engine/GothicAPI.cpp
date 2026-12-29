@@ -6991,6 +6991,7 @@ XRESULT GothicAPI::SaveMenuSettings( const std::string& file ) {
     WritePrivateProfileStringA( "General", "LowCloudDistance", float_to_string( s.LowCloudDistance, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "LowCloudSpeed", float_to_string( s.LowCloudSpeed, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "LowCloudSunLight", float_to_string( s.LowCloudSunLight, 2 ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "General", "LightningFlash", float_to_string( s.LightningFlash, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "EnableFogZoneVolumes", to_string_locale_independent( s.EnableFogZoneVolumes ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "FogZoneDensity", float_to_string( s.FogZoneDensity, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "FogZoneSpeed", float_to_string( s.FogZoneSpeed, 2 ).c_str(), ini.c_str() );
@@ -7319,6 +7320,7 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
         s.LowCloudDistance = std::clamp( GetPrivateProfileFloatA( "General", "LowCloudDistance", ds.LowCloudDistance, ini.c_str() ), 0.45f, 4.0f );
         s.LowCloudSpeed = std::clamp( GetPrivateProfileFloatA( "General", "LowCloudSpeed", ds.LowCloudSpeed, ini.c_str() ), 0.0f, 10.0f );
         s.LowCloudSunLight = std::clamp( GetPrivateProfileFloatA( "General", "LowCloudSunLight", ds.LowCloudSunLight, ini.c_str() ), 0.0f, 4.0f );
+        s.LightningFlash = std::clamp( GetPrivateProfileFloatA( "General", "LightningFlash", ds.LightningFlash, ini.c_str() ), 0.0f, 2.0f );
         s.EnableFogZoneVolumes = GetPrivateProfileBoolA( "General", "EnableFogZoneVolumes", ds.EnableFogZoneVolumes, ini );
         s.FogZoneDensity = std::clamp( GetPrivateProfileFloatA( "General", "FogZoneDensity", ds.FogZoneDensity, ini.c_str() ), 0.0f, 4.0f );
         s.FogZoneSpeed = std::clamp( GetPrivateProfileFloatA( "General", "FogZoneSpeed", ds.FogZoneSpeed, ini.c_str() ), 0.0f, 10.0f );
@@ -8044,6 +8046,7 @@ void GothicAPI::FlushPendingVobRemovals() {
 /** Add this frame thunder poly strip */
 void GothicAPI::AddThunderPolyStrip( zCPolyStrip* polyStrip ) {
     FrameThunderPolyStrips.emplace_back(polyStrip);
+    if ( Engine::IsModernBackend() && GetSky() ) GetSky()->AddThunderBolt( polyStrip );
 }
 
 /** Returns wether the camera is underwater or not */

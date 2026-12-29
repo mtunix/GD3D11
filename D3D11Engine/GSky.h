@@ -2,6 +2,7 @@
 #include "pch.h"
 #include "ConstantBufferStructs.h"
 #include "WorldConverter.h"
+#include "StormLightning.h"
 
 struct AtmosphereSettings {
     float G;
@@ -45,6 +46,7 @@ struct MoonLightInfo {
     float GlintVisibility = 0.0f;               // strength of the moon's reflection on water
     float DiscVisibility = 0.0f;                // how visible the moon disc is in the sky, day or night
     XMFLOAT3 NightFill = { 0.0f, 0.0f, 0.0f };  // gamma-space outdoor night light + lightning flash
+    float NightFillCovered = 1.0f;              // share of it (linear) under a roof: below 1 while a strike lights the night
     XMFLOAT3 Tint = { 0.42f, 0.56f, 1.0f };     // LightColor = Tint * Intensity
     float Intensity = 0.0f;
     bool IsMainLight = false;                   // the moon drives the shadow cascades instead of the sun
@@ -109,6 +111,7 @@ class zCSkyState;
 class GMesh;
 class D3D11Texture;
 class GfxTexture;
+class zCPolyStrip;
 
 class GSky {
 public:
@@ -174,8 +177,18 @@ public:
     /** Moon direction plus the light and water glint it gives at night. */
     MoonLightInfo GetMoonLight();
 
-    /** Direction toward the shadow-casting light: the sun by day, the moon at night. */
+    /** Direction toward the shadow-casting light: the sun by day, the moon or a strike of lightning at night. */
     XMFLOAT3 GetMainLightDirection();
+
+    /** D3D12/Vulkan, once per frame: Gothic's thunderstorm as light, dt = 0 while the game time stands still. */
+    void UpdateLightning( float dt );
+    void AddThunderBolt( zCPolyStrip* bolt );
+
+    /** Brightness 0..LightningFlash of a strike's direct light on the land; above 0 it is the main light of the night. */
+    float GetLightningLight();
+
+    /** Whether a strike shows at all, its afterglow included. */
+    bool IsStrikeVisible() const { return Lightning.GetStrikeLight() > 0.01f; }
 
     /** True while the sun is above the horizon or the moon has taken over as the main light. */
     bool IsMainLightUp();
@@ -296,6 +309,8 @@ protected:
     /** Atmospheric variables */
     AtmosphereConstantBuffer AtmosphereCB;
     AtmosphereSettings Atmosphere;
+
+    StormLightning Lightning;
 
     /** Dynamic weather state */
     float Overcast = 0.0f;

@@ -1427,7 +1427,7 @@ DS_ScreenQuadConstantBuffer D3D11ShadowMap::FillSunCSMConstantBuffer() const {
     XMStoreFloat3( &scb.SQ_LightDirectionVS,
         XMVector3TransformNormal( lightDirWorld, view ) );
 
-    float3 sunColor = settings.SunLightColor;
+    float3 sunColor = sky->GradeSunColorKeepMean( settings.SunLightColor );
     float sunStrength = Toolbox::lerp(
         settings.SunLightStrength,
         settings.RainSunLightStrength,
@@ -1571,8 +1571,7 @@ XRESULT D3D11ShadowMap::DrawWorldLights( ID3D11ShaderResourceView* aoMaskSRV )
     XMStoreFloat3( &scb.SQ_LightDirectionVS,
         XMVector3TransformNormal( lightDirWorld, view ) );
 
-    float3 sunColor =
-        settings.SunLightColor;
+    float3 sunColor = sky->GradeSunColorKeepMean( settings.SunLightColor );
 
     float sunStrength = Toolbox::lerp(
         settings.SunLightStrength,
@@ -1663,7 +1662,7 @@ XRESULT D3D11ShadowMap::DrawWorldLights( ID3D11ShaderResourceView* aoMaskSRV )
 
     // Wet ground reflects the color the height fog fades distant geometry into (same formula as D3D11PfxRenderer).
     {
-        const XMFLOAT3 weatherFog = sky->GetWeatherFogColorMod( settings.FogColorMod );
+        const XMFLOAT3 weatherFog = sky->GetGradedFogColorMod( settings.FogColorMod );
         XMVECTOR skyColor = XMLoadFloat3( &weatherFog );
         if ( Engine::GAPI->GetFogOverride() > 0.0f )
             skyColor = Engine::GAPI->GetFogColor();

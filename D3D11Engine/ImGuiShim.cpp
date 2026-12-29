@@ -1743,9 +1743,10 @@ void RenderAdvancedColumn1( GothicRendererSettings& settings, GothicAPI* gapi ) 
             ImGui::PopID();
         }
 
-        ImGui::SeparatorText( "Time of Day Color (D3D12)##AdvancedTimeOfDay" );
+        ImGui::SeparatorText( "Time of Day Color##AdvancedTimeOfDay" );
         {
             ImGui::PushID( "TimeOfDayColor" );
+            if ( !Engine::IsModernBackend() ) ImGui::Checkbox( "Enabled on D3D11", &settings.TimeOfDayColorD3D11 );
             ImGui::SliderFloat( "Strength", &settings.TimeOfDayColor, 0.0f, 2.0f, "%.2f" );
             if ( GSky* sky = Engine::GAPI->GetSky() ) {
                 const TimeOfDayGrade& g = sky->GetTimeOfDayGrade();

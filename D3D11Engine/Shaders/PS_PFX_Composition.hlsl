@@ -32,6 +32,8 @@ cbuffer PFXBuffer : register( b0 )
 
     float2 HF_ProjAB;
     float2 HF_JitterOffset;
+
+    float4 HF_SunGlow;   // rgb = time-of-day haze glow toward a low sun, 0 = off
 };
 #endif
 
@@ -94,7 +96,7 @@ float4 ComputeHeightFog( float2 texcoord )
     float expDepth = TX_Depth.Sample( SS_Linear, texcoord ).r;
     float3 worldPos = mul( float4( VSPositionFromDepth( expDepth, texcoord ), 1 ), HF_InvView ).xyz;
 
-    return float4( HeightfogColor( p, worldPos, HF_FogColorMod ), HeightfogCoverage( p, worldPos ) );
+    return float4( HeightfogColor( p, worldPos, HF_FogColorMod, HF_SunGlow.rgb ), HeightfogCoverage( p, worldPos ) );
 }
 #endif
 

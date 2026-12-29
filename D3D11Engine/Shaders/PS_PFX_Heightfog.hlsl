@@ -3,6 +3,7 @@
 //--------------------------------------------------------------------------------------
 
 #include <AtmosphericScattering.h>
+#include <include/TimeOfDayGlow.hlsl>
 #include "DepthReconstruction.h"
 
 cbuffer PFXBuffer : register( b0 )
@@ -22,6 +23,8 @@ cbuffer PFXBuffer : register( b0 )
 
 	float2 HF_ProjAB;
 	float2 HF_JitterOffset;
+
+	float4 HF_SunGlow; // rgb = time-of-day haze glow toward a low sun, 0 = off
 };
 
 //--------------------------------------------------------------------------------------
@@ -111,6 +114,7 @@ float4 PSMain( PS_INPUT Input ) : SV_TARGET
 	// Never let the fog become a 100% solid wall of color.
 	float maxFogOpacity = 0.85f;
 
-	return float4(saturate(color / darknessFactor), saturate(fog) * maxFogOpacity);
+	color = saturate(color / darknessFactor) + TimeOfDaySunGlow(HF_SunGlow.rgb, AC_LightPos, posOriginal - HF_CameraPosition);
+	return float4(saturate(color), saturate(fog) * maxFogOpacity);
 }
 

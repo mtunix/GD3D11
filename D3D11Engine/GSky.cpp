@@ -857,8 +857,9 @@ void GSky::UpdateTimeOfDayGrade() {
         }
         SkyHorizonLuma = Luma( SkyHorizonColor );
     }
-    // D3D11 keeps its look; interiors never follow the clock.
-    if ( !Engine::IsModernBackend() || !sc || Engine::GAPI->IsIndoorWorld() || settings.TimeOfDayColor <= 0.0f ) {
+    // D3D11 keeps its look unless the player opts in; interiors never follow the clock.
+    const bool enabled = Engine::IsModernBackend() || settings.TimeOfDayColorD3D11;
+    if ( !enabled || !sc || Engine::GAPI->IsIndoorWorld() || settings.TimeOfDayColor <= 0.0f ) {
         ToDGrade = g;
         return;
     }
@@ -969,13 +970,15 @@ void GSky::UpdateTimeOfDayGrade() {
     // Sky coupling turns it into a golden glaze: it reaches higher into the golden hour, is stronger, and takes
     // the colour of the sunlight that made it through the air (the same transmittance that deepens the sun).
     const float c = SkyCouplingWeight;
-    const float glow = 0.5f * s * ( 1.0f + 1.0f * c ) * Smoothstep( std::lerp( 0.40f, 0.70f, c ), 0.02f, h )
+    // D3D11 has no coupling, but takes its reach and gold hue: without them the glow went grey, then magenta.
+    const float gold = Engine::IsModernBackend() ? c : 1.0f;
+    const float glow = 0.5f * s * ( 1.0f + 1.0f * c ) * Smoothstep( std::lerp( 0.40f, 0.70f, gold ), 0.02f, h )
         * Smoothstep( -0.14f, -0.01f, h );
     // Amber, not red: after sunset the colour temperature drops below 1500 K and the glow went rose-magenta, so
     // with coupling it stays at least ~1900 K and the transmittance is taken at the horizon at the lowest.
     // It also stays gold once the sun is higher (07:00): capped at ~2700 K. At 3400 K it was a pale peach that
     // read as a grey-white haze over the bright morning sky.
-    XMFLOAT3 glowLin = KelvinLinear( std::clamp( kelvin - 700.0f, std::lerp( 0.0f, 1900.0f, c ), std::lerp( 20000.0f, 2700.0f, c ) ) );
+    XMFLOAT3 glowLin = KelvinLinear( std::clamp( kelvin - 700.0f, std::lerp( 0.0f, 1900.0f, gold ), std::lerp( 20000.0f, 2700.0f, gold ) ) );
     if ( g.SkyHueWeight > 0.0f ) {
         const XMFLOAT3 t = MaxNormalized( ComputeSunTransmittance( std::max( h, 0.02f ), std::clamp( settings.SunExtinction, 0.5f, 8.0f ) ) );
         const float w = g.SkyHueWeight;
@@ -1295,6 +1298,21 @@ XMFLOAT3 GSky::GradeSunColor( const XMFLOAT3& c ) const {
     if ( !ToDGrade.Active ) return c;
     return XMFLOAT3( ToSrgb( ToLinear( c.x ) * ToDGrade.SunTint.x ), ToSrgb( ToLinear( c.y ) * ToDGrade.SunTint.y ),
         ToSrgb( ToLinear( c.z ) * ToDGrade.SunTint.z ) );
+}
+
+XMFLOAT3 GSky::GradeSunColorKeepMean( const XMFLOAT3& c ) const {
+    if ( !ToDGrade.Active ) return c;
+    const XMFLOAT3 graded = GradeSunColor( c );
+    const float scale = Mean( c ) / std::max( Mean( graded ), 1e-3f );
+    const float k = Smoothstep( -0.05f, 0.02f, ToDGrade.SunHeight );
+    return XMFLOAT3( std::lerp( c.x, graded.x * scale, k ), std::lerp( c.y, graded.y * scale, k ),
+        std::lerp( c.z, graded.z * scale, k ) );
+}
+
+float4 GSky::GetHazeSunGlow() const {
+    const XMFLOAT3& glow = ToDGrade.SunGlow;
+    const float keep = 1.0f - Saturate( Engine::GAPI->GetFogOverride() );
+    return float4( glow.x * keep, glow.y * keep, glow.z * keep, 0.0f );
 }
 
 /** Overcast model: day-seed target blended overnight, biased by the sky textures, raised by rain, smoothed. */

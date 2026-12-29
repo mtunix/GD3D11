@@ -66,7 +66,7 @@ XRESULT D3D11PFX_GodRays::Render(
 	gcb.GR_Center.x = sunPosition.x / 2.0f + 0.5f;
 	gcb.GR_Center.y = sunPosition.y / -2.0f + 0.5f;
 
-	gcb.GR_ColorMod = Engine::GAPI->GetRendererState().RendererSettings.GodRayColorMod;
+	gcb.GR_ColorMod = Engine::GAPI->GetSky()->GradeSunColor( Engine::GAPI->GetRendererState().RendererSettings.GodRayColorMod );
 
 	if ( abs( gcb.GR_Center.x - 0.5f ) > 0.5f )
 		gcb.GR_Weight *= std::max( 0.0f, 1.0f - (abs( gcb.GR_Center.x - 0.5f ) - 0.5f) / 0.5f );
@@ -163,7 +163,7 @@ XRESULT D3D11PFX_GodRays::RenderCS(
     gcb.GR_Center.x = sunPosition.x / 2.0f + 0.5f;
     gcb.GR_Center.y = sunPosition.y / -2.0f + 0.5f;
 
-    gcb.GR_ColorMod = Engine::GAPI->GetRendererState().RendererSettings.GodRayColorMod;
+    gcb.GR_ColorMod = Engine::GAPI->GetSky()->GradeSunColor( Engine::GAPI->GetRendererState().RendererSettings.GodRayColorMod );
 
     if ( abs( gcb.GR_Center.x - 0.5f ) > 0.5f )
         gcb.GR_Weight *= std::max( 0.0f, 1.0f - (abs( gcb.GR_Center.x - 0.5f ) - 0.5f) / 0.5f );
@@ -288,7 +288,7 @@ XRESULT D3D11PFX_GodRays::RenderToTexture(
     gcb.GR_Density = Engine::GAPI->GetRendererState().RendererSettings.GodRayDensity;
     gcb.GR_Center.x = sunPosition.x / 2.0f + 0.5f;
     gcb.GR_Center.y = sunPosition.y / -2.0f + 0.5f;
-    gcb.GR_ColorMod = Engine::GAPI->GetRendererState().RendererSettings.GodRayColorMod;
+    gcb.GR_ColorMod = Engine::GAPI->GetSky()->GradeSunColor( Engine::GAPI->GetRendererState().RendererSettings.GodRayColorMod );
 
     if ( abs( gcb.GR_Center.x - 0.5f ) > 0.5f )
         gcb.GR_Weight *= std::max( 0.0f, 1.0f - (abs( gcb.GR_Center.x - 0.5f ) - 0.5f) / 0.5f );
@@ -365,7 +365,7 @@ XRESULT D3D11PFX_GodRays::RenderToTextureCS(
     gcb.GR_Density = Engine::GAPI->GetRendererState().RendererSettings.GodRayDensity;
     gcb.GR_Center.x = sunPosition.x / 2.0f + 0.5f;
     gcb.GR_Center.y = sunPosition.y / -2.0f + 0.5f;
-    gcb.GR_ColorMod = Engine::GAPI->GetRendererState().RendererSettings.GodRayColorMod;
+    gcb.GR_ColorMod = Engine::GAPI->GetSky()->GradeSunColor( Engine::GAPI->GetRendererState().RendererSettings.GodRayColorMod );
 
     if ( abs( gcb.GR_Center.x - 0.5f ) > 0.5f )
         gcb.GR_Weight *= std::max( 0.0f, 1.0f - (abs( gcb.GR_Center.x - 0.5f ) - 0.5f) / 0.5f );

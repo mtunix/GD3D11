@@ -62,7 +62,7 @@ struct WeatherDebugInfo {
     float Overcast = 0.0f;      // final, smoothed
 };
 
-/** Time-of-day colour grade (D3D12/Vulkan only; neutral on D3D11, indoors and with the setting at 0).
+/** Time-of-day colour grade (neutral indoors, with the setting at 0, and on D3D11 without TimeOfDayColorD3D11).
     Warm low sun at dawn and dusk, neutral midday, a cool blue hour after sunset. See GSky::UpdateTimeOfDayGrade. */
 struct TimeOfDayGrade {
     XMFLOAT3 SunTint = { 1.0f, 1.0f, 1.0f };   // LINEAR multiplier on the sun's colour, max channel 1
@@ -202,11 +202,18 @@ public:
     /** fogColorMod desaturated toward its luminance and darkened (up to 35%) by the overcast. */
     XMFLOAT3 GetWeatherFogColorMod( const XMFLOAT3& fogColorMod ) const;
 
-    /** GetWeatherFogColorMod, then moved toward this frame's time-of-day haze hue (D3D12/Vulkan). */
+    /** GetWeatherFogColorMod, then moved toward this frame's time-of-day haze hue. */
     XMFLOAT3 GetGradedFogColorMod( const XMFLOAT3& fogColorMod ) const;
 
-    /** Gamma-space sun colour with this frame's time-of-day tint (D3D12/Vulkan; unchanged elsewhere). */
+    /** Gamma-space sun colour with this frame's time-of-day tint. */
     XMFLOAT3 GradeSunColor( const XMFLOAT3& sunColorSrgb ) const;
+
+    /** GradeSunColor for D3D11's sun pass: keeps the channel mean, which that pass takes its shadow light from, and
+        fades out below the horizon, where the pass still lights with the sun. */
+    XMFLOAT3 GradeSunColorKeepMean( const XMFLOAT3& sunColorSrgb ) const;
+
+    /** The grade's haze glow toward a low sun, faded out inside fog zones, which bring their own colour (D3D11). */
+    float4 GetHazeSunGlow() const;
 
     /** A night colour (moonlight, night fog, night clouds) moved toward a configured day kind's window colour,
         brightness kept. Unchanged without an active window. */

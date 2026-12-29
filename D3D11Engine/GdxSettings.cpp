@@ -178,6 +178,7 @@ void Registry::RegisterAll( Registry& r ) {
     GDX_FLOAT( WeatherVariety ).Range( 0.0f, 1.0f );
     GDX_FLOAT( WeatherBias ).Range( -1.0f, 1.0f );
     GDX_FLOAT( TimeOfDayColor ).Range( 0.0f, 2.0f );
+    GDX_BOOL( TimeOfDayColorD3D11 );
     GDX_FLOAT( SkyCoupling ).Range( 0.0f, 1.0f );
     GDX_FLOAT( SunExtinction );
     GDX_FLOAT( FogRange );

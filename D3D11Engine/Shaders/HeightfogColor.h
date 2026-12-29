@@ -3,10 +3,11 @@
 
 #include "Heightfog.h"
 #include <AtmosphericScattering.h>
+#include <include/TimeOfDayGlow.hlsl>
 
 // The color the fullscreen fog pass fades the scene into. Shared so transparent surfaces that fog
 // themselves land on exactly the same color.
-float3 HeightfogColor( HeightfogParams p, float3 worldPos, float3 fogColorMod )
+float3 HeightfogColor( HeightfogParams p, float3 worldPos, float3 fogColorMod, float3 sunGlow )
 {
 	float3 position = worldPos - p.CameraPosition;
 	position.y -= p.FogHeight;
@@ -30,7 +31,7 @@ float3 HeightfogColor( HeightfogParams p, float3 worldPos, float3 fogColorMod )
 		darknessFactor -= (AC_LightPos.y * 0.8f);
 	}
 
-	return saturate(color / darknessFactor);
+	return saturate(saturate(color / darknessFactor) + TimeOfDaySunGlow(sunGlow, AC_LightPos, worldPos - p.CameraPosition));
 }
 
 #endif

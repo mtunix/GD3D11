@@ -27,6 +27,8 @@ cbuffer TransparencyFogCB : register( b7 )
 
 	float3 TF_FogColorMod;
 	int TF_Mode;
+
+	float4 TF_SunGlow;	// rgb = time-of-day haze glow toward a low sun, 0 = off
 };
 
 float3 ApplyTransparencyFogWS( float3 color, float3 worldPosition )
@@ -50,7 +52,7 @@ float3 ApplyTransparencyFogWS( float3 color, float3 worldPosition )
 		if ( TF_Mode == TF_MODE_ADD ) target = 0.0f;
 		else if ( TF_Mode == TF_MODE_MODULATE ) target = 1.0f;
 		else if ( TF_Mode == TF_MODE_MODULATE2 ) target = 0.5f;
-		else target = HeightfogColor( p, worldPosition, TF_FogColorMod );
+		else target = HeightfogColor( p, worldPosition, TF_FogColorMod, TF_SunGlow.rgb );
 
 		result = lerp( color, target, HeightfogCoverage( p, worldPosition ) );
 	}

@@ -154,7 +154,7 @@ struct HeightfogConstantBuffer {
     float2 HF_ProjAB;
     float2 HF_JitterOffset;
 
-    float4 HF_SunGlow; // D3D12: rgb = time-of-day haze glow toward a low sun (GSky TimeOfDayGrade), 0 = off
+    float4 HF_SunGlow; // rgb = time-of-day haze glow toward a low sun (GSky TimeOfDayGrade), 0 = off
     float4 HF_NightFog; // D3D12: rgb = open-sky night haze colour (day-kind tinted), w = 1 valid / 0 = shader default
     float4 HF_SkyHaze; // D3D12: x = how far the haze takes the scattering sky's colour (0 = off), y = Mie g, z = 1 / dome horizon luma
     float4 HF_Glaze; // D3D12 sky coupling golden glaze: x = azimuth lift, y = gain, z = haze floor start distance, w = floor coverage
@@ -175,6 +175,8 @@ struct TransparencyFogConstantBuffer {
 
     float3 TF_FogColorMod;
     int TF_Mode;
+
+    float4 TF_SunGlow; // rgb = HF_SunGlow
 };
 
 struct LumAdaptConstantBuffer {

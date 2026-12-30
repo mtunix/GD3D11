@@ -130,10 +130,12 @@ void D3D12GraphicsEngine::DrawQuadMarkRun( std::span<const TransparentItem> item
         if ( wantLit != litClass ) {
             if ( wantLit ) {
                 // A mark lies on the surface the ray-traced mask was traced for, so it takes that mask
-                const UINT maskSlot = m_RtShadowMaskSlot;
+                const UINT maskSlot = m_RtShadowMaskSlot, contactSlot = m_SunContactMaskSlot;
                 m_RtShadowMaskSlot = m_RtShadowMaskFrameSlot;
+                m_SunContactMaskSlot = m_SunContactMaskFrameSlot;
                 BindWorldFrameRootState( viewProj );
                 m_RtShadowMaskSlot = maskSlot;
+                m_SunContactMaskSlot = contactSlot;
             } else {
                 m_CmdList->SetGraphicsRootSignature( m_Pipelines.Fx.RootSig.Get() );
                 m_CmdList->SetGraphicsRoot32BitConstants( 0, 16, &viewProj, 0 );

@@ -116,7 +116,7 @@ VS_OUT VSMain( VS_ENTRY_IN e )
 
 // Shared by both entry points: the Forward+ evaluation at the decal's surface. `svpos` is SV_Position.xyz,
 // which AccumTiledPointLights needs to find the light cluster (xy = screen tile, z = hardware depth -> Z slice).
-float3 ShadeDecal( float3 albedo, float3 wpos, float3 nrm, float3 svpos, uint2 rtMask )
+float3 ShadeDecal( float3 albedo, float3 wpos, float3 nrm, float3 svpos, uint2 rtMask, float sunContact )
 {
     float3 N = normalize( nrm );
     // Double-sided: shade the face actually turned toward the camera, else a wall decal seen from its "back"
@@ -125,6 +125,7 @@ float3 ShadeDecal( float3 albedo, float3 wpos, float3 nrm, float3 svpos, uint2 r
 
     float shadow = ( rtMask.x & kRtMaskTraced ) != 0u ? ComputeSunShadow( rtMask, wpos, N, 1.0 )
                                                       : ComputeSunShadowTraced( wpos, N, 1.0 );
+    shadow *= sunContact;
     float ssao   = SampleScreenSpaceAO( svpos.xy );
     // vertLighting = 1: decals carry no Gothic vertex/ground light, and 1.0 is the neutral value for the two
     // AO terms it feeds inside ComputeSunLightingPBR (lerp(1, vertLighting, strength) == 1).
@@ -140,8 +141,8 @@ float4 PSMainLit( VS_OUT i ) : SV_TARGET   // opaque / alpha-test cutout, fully 
     DECAL_TEXTURE_DECL( decalTex, i );
     float4 t = decalTex.Sample( smp, i.uv );
     clip( t.a - 0.5 );
-    // Opaque decals lie on the prepass surface, so its ray-traced mask applies
-    float3 rgb = ShadeDecal( SrgbToLinear( t.rgb ), i.wpos, i.wnrm, i.clip.xyz, LoadRtShadowMask( i.clip.xy ) );
+    // Opaque decals lie on the prepass surface, so its shadow masks apply
+    float3 rgb = ShadeDecal( SrgbToLinear( t.rgb ), i.wpos, i.wnrm, i.clip.xyz, LoadRtShadowMask( i.clip.xy ), LoadSunContact( i.clip.xy ) );
     // Distance fog, like every other opaque surface (D3D11 draws this pass with PS_World_NoMV, which fogs).
     float f = saturate( ( i.fogDist - FogNear ) / max( 1.0, FogFar - FogNear ) );
     rgb = lerp( rgb, SrgbToLinear( FogColor ) + FogProbeLight( i.wpos, CamPosWS, f ), f );
@@ -164,7 +165,7 @@ float4 PSMainBlend( VS_OUT i ) : SV_TARGET // transparent — the PSO blend stat
     float3 rgb = albedo;
     if ( i.lit > 1.5 ) return float4( albedo, pow( t.a * i.alpha, 2.2 ) );   // dark indoor world (no fog), see BlendAlphaOverDark
     [branch] if ( i.lit != 0.0 && t.a * i.alpha <= 0.0 ) return 0.0;   // blends to nothing: skip light and fog
-    [branch] if ( i.lit != 0.0 ) rgb = ShadeDecal( albedo, i.wpos, i.wnrm, i.clip.xyz, uint2( 0, 0 ) );
+    [branch] if ( i.lit != 0.0 ) rgb = ShadeDecal( albedo, i.wpos, i.wnrm, i.clip.xyz, uint2( 0, 0 ), 1.0 );
     // Drawn after the fullscreen fog, so it fogs itself, toward what its blend mode fades out to
     const uint fogFrame = i.fogBits & 0x0FFFFFFFu;
     const uint fogMode = i.fogBits >> 28;

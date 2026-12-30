@@ -386,6 +386,12 @@ public:
         Microsoft::WRL::ComPtr<Rhi::PipelineState> TracePSO, IrradiancePSO, DistancePSO;
     };
 
+    struct SunContactPipeline {
+        Microsoft::WRL::ComPtr<Rhi::RootSignature> RootSig;
+        Microsoft::WRL::ComPtr<ID3DBlob>            CsBlob;
+        Microsoft::WRL::ComPtr<Rhi::PipelineState> PSO;
+    };
+
     struct AOPipeline {
         Microsoft::WRL::ComPtr<Rhi::RootSignature> MainRootSig;
         Microsoft::WRL::ComPtr<ID3DBlob>            MainCsBlob;
@@ -835,6 +841,7 @@ public:
     // it (BlendKey uses bits 0..28). cullBack is false for the flat/ribbon FX geometry (quad marks, poly
     // strips) and true for particle prog-meshes, which are closed 3D meshes D3D11 draws with SetDefaultStates.
     Rhi::PipelineState* GetOrCreateFxPipeline( const GothicBlendStateInfo& blend, bool depthWrite, bool cullBack = false );
+    bool CreateSunContact();
     bool CreateAO();          // simple SSAO: main estimate + separable blur compute pipelines; textures stay in engine
     bool CreateGtao();        // Intel XeGTAO compute pipelines (AO_ASSAO on D3D12); textures stay in engine
     bool CreateMotion();      // motion-vector fill compute + debug-overlay pipelines; textures stay in engine
@@ -931,6 +938,7 @@ public:
     GammaCorrectPipeline GammaCorrect;  // final brightness/contrast (Shaders/D3D12/GammaCorrect.hlsl)
     UnderwaterPipeline Underwater;  // underwater screen effect (Shaders/D3D12/Underwater.hlsl)
     FxPipeline       Fx;            // quad marks + poly strips (Shaders/D3D12/Fx.hlsl)
+    SunContactPipeline SunContact;
     AOPipeline       AO;
     SsgiPipeline     Ssgi;
     DdgiPipeline     Ddgi;

@@ -1558,6 +1558,7 @@ copy "$(OutDir)$(TargetName).pdb" "$(G1_SYSTEM_PATH)\ddraw.pdb"</Command>
     <ClCompile Include="DriverCache.cpp" />
     <ClCompile Include="GfxTexture.cpp" />
     <ClCompile Include="ReplacementTextures.cpp" />
+    <ClCompile Include="D3D12Engine\D3D12SunContact.cpp" />
     <ClCompile Include="D3D12Engine\D3D12Device.cpp" />
     <ClCompile Include="HookedFunctions.cpp" />
     <ClCompile Include="include\meshoptimizer\src\indexgenerator.cpp">

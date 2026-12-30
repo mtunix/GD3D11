@@ -16,6 +16,7 @@ cbuffer LightCB : register(LIGHTCB_REGISTER) {
     uint RtShadowMaskIndex;   // bindless SRV of the ray-traced shadow mask + 1; 0 = this pass doesn't read it
     float ProjA; float ProjB; float NearZ; float FarZ;
     uint LightGridStride;     // words per LightGridBuf cluster, see ForwardPlusTypes.hlsl
+    uint SunContactMaskIndex; // bindless SRV of the sun contact shadows + 1; 0 = this pass doesn't read them
 };
 
 #endif // D3D12_LIGHTCB_HLSL

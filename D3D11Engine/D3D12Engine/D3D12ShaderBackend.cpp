@@ -572,6 +572,7 @@ namespace {
     // Bits 8..9: the SMAA preset (SmaaQuality 0..3), stored inverted so the default (ULTRA = 3) is 0 and the key of
     // the default settings stays what it was before the preset became a setting.
     constexpr uint32_t kKeySmaaShift = 8, kKeySmaaMask = 3u << kKeySmaaShift;
+    constexpr uint32_t kKeySunContact = 1u << 10;
 
     std::atomic<bool> g_WetSeen{ false };   // see ObserveWeather
     std::atomic<bool> g_SnowSeen{ false };
@@ -634,6 +635,7 @@ uint32_t D3D12ShaderBackend::SettingsKey( const GothicRendererSettings& s ) {
     if ( tuning ) key |= kKeyTuning;
     if ( s.RayTracedSunShadows != GothicRendererSettings::RT_SHADOWS_OFF || s.RayTracedPointShadows != GothicRendererSettings::RT_SHADOWS_OFF )
         key |= kKeyRtShadows;
+    if ( s.SunContactShadows ) key |= kKeySunContact;
     if ( s.OpaqueSSRQuality != GothicRendererSettings::WATER_SSR_DISABLED ) key |= kKeyOpaqueSsr;
     if ( g_RayQuery && s.DdgiSettings.Enabled ) key |= kKeyDdgi;
     // Only the tuning waits for the weather: elsewhere the first rain must not cost a shader reload mid-game.
@@ -680,6 +682,7 @@ void D3D12ShaderBackend::AppendGlobalMacros( std::vector<D3D_SHADER_MACRO>& list
     if ( key & kKeyPointShadowLite ) list.push_back( { "POINT_SHADOW_LITE", "1" } );
     // A ray query costs every pixel of the object shaders registers, so it is only compiled in while used
     if ( ( key & kKeyMetalRt ) && IsObjectShaderFile( fileName ) ) list.push_back( { "METAL_REFLECT_RT", "1" } );
+    if ( key & kKeySunContact ) list.push_back( { "SUN_CONTACT", "1" } );
     static const char* const sExp[] = { "0", "1", "2", "3", "4" };
     if ( const int e = GpuDebug::ExpPointShadow(); e > 0 && e < 5 ) list.push_back( { "GPU_EXP_POINT_SHADOW", sExp[e] } );
     // Features that are switched off compile out of the lit shaders on every GPU: behind a runtime branch they still

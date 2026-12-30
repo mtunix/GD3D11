@@ -21,6 +21,7 @@ uint32_t D3D12GraphicsEngine::WantedOptionalTargets() const {
     if ( s.SsgiSettings.Enabled ) wanted |= OPT_SSGI | OPT_MOTION;
     if ( GothicRendererSettings::IsTemporalUpscaler( static_cast<GothicRendererSettings::E_Upscaler>( WantedFsrKind() ) ) ) wanted |= OPT_MOTION;
     if ( m_Pipelines.VisBuffer || s.DebugSettings.TAA.DisplayVelocity || s.DebugSettings.TAA.DisplayNormals ) wanted |= OPT_MOTION;
+    if ( m_Pipelines.SunContact.PSO && s.SunContactShadows && s.EnableShadows ) wanted |= OPT_SUN_CONTACT;
     if ( m_Pipelines.GammaCorrect.PSO && GetDisplayCorrection().Active ) wanted |= OPT_DISPLAY_CORRECTION;
     return wanted;
 }
@@ -36,6 +37,7 @@ void D3D12GraphicsEngine::CreateOptionalTargets( uint32_t targets ) {
     if ( targets & OPT_MOTION ) CreateMotionResources( m_Resolution );
     if ( targets & OPT_TAA ) CreateTaaResources( m_Resolution );
     if ( targets & OPT_SSGI ) CreateSsgiResources( m_Resolution );
+    if ( targets & OPT_SUN_CONTACT ) CreateSunContactResources( m_Resolution );
     if ( targets & OPT_DISPLAY_CORRECTION ) CreateCorrectionInput();
     m_OptionalTargets |= targets;
 }
@@ -76,6 +78,7 @@ void D3D12GraphicsEngine::ReleaseOptionalTargets( uint32_t targets ) {
         m_SsgiHistoryValid = false;
         m_ActiveSsgiSrvSlot = UINT_MAX;
     }
+    if ( targets & OPT_SUN_CONTACT ) m_SunContactMask.Reset();
     if ( targets & OPT_DISPLAY_CORRECTION ) {
         m_DrawToCorrectionInput = false;
         m_CorrectionInput.Reset();

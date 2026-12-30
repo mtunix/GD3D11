@@ -1843,6 +1843,7 @@ void D3D12GraphicsEngine::BindFrameLights( UINT srvParam, UINT countParam, UINT 
 	const UINT dynCubeSrv = m_PointShadows.GetDynSrvSlot();
 	cb.PointShadowDynIndex = dynCubeSrv == UINT_MAX ? 0u : dynCubeSrv;
 	cb.RtShadowMaskIndex = m_RtShadowMaskSlot == UINT_MAX ? 0u : m_RtShadowMaskSlot + 1u;
+	cb.SunContactMaskIndex = m_SunContactMaskSlot == UINT_MAX ? 0u : m_SunContactMaskSlot + 1u;
 	// ProjA/ProjB/NearZ/FarZ feed PBRLighting.hlsl's ComputeZSlice; must match DispatchLightCulling's CullCB exactly.
 	const XMFLOAT4X4& projM = Engine::GAPI->GetProjectionMatrix();
 	cb.ProjA = projM._33;
@@ -3192,6 +3193,7 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 	// and the per-draw skeletal path has no GPU cull yet).
 	// Ray-traced point shadows are decided before the light buffer is built; the scene is built after the prepass
 	m_RtShadowMaskSlot = m_RtShadowMaskFrameSlot = UINT_MAX;
+	m_SunContactMaskSlot = m_SunContactMaskFrameSlot = UINT_MAX;
 	m_RtPointShadowsActive = false;
 	if ( m_RayTracing ) {
 		m_RayTracing->BeginFrame();
@@ -3443,6 +3445,7 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 	RenderSkyIBL();
 	// Ray-traced sun / point-light shadow mask, from the prepass depth; builds the frame's ray-traced scene.
 	TraceRtShadows();
+	RenderSunContactShadows();
 	// Lights for ray hits, read by DDGI below and the RT water reflections later in the frame.
 	GatherRtLights();
 	// Ray-traced probe-volume GI; reuses (or builds) the frame's ray-traced scene.
@@ -3531,8 +3534,8 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 	// Footprints and actor probes (D3D12SnowTracks.h): after every opaque pass that reads the footprint map, so the
 	// whole next frame (prepass, tessellation, lit, resolves) sees the same map; after the rain map of this frame.
 	if ( m_SnowTracks ) m_SnowTracks->Record( Engine::GAPI->GetRendererState().RendererSettings );
-	// Only the opaque passes above shade the surface the shadow mask was traced for
-	m_RtShadowMaskSlot = UINT_MAX;
+	// Only the opaque passes above shade the surface the shadow masks were made for
+	m_RtShadowMaskSlot = m_SunContactMaskSlot = UINT_MAX;
 	// Opaque scene done: hand it to the GPU while the CPU records water, fog and transparency.
 	FlushSceneIfGpuCaughtUp();
 

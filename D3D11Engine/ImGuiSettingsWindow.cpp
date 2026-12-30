@@ -486,6 +486,11 @@ void RenderGraphicsTab( GothicRendererSettings& settings, ShaderCategory& shader
         SliderFloatRow( "Shadow Strength", "##ShadowStrength", &settings.ShadowStrength, 0.0f, 1.0f, "%.2f",
             "How dark a shadowed surface gets." );
 
+        if ( IsD3D12() ) {
+            CheckRow( "Contact Shadows", &settings.SunContactShadows,
+                "Fine shadows of the sun and moon where things touch the ground, which the shadow maps are too coarse for:\n"
+                "grass, stones, feet. Ray-traced sun shadows have their own. Changing this reloads shaders." );
+        }
         if ( Engine::GraphicsEngine->GetDeviceCapabilities().RayQuery ) {
             constexpr ListItem<GothicRendererSettings::E_RayTracedShadows> rtSun[] = {
                 { "Off", GothicRendererSettings::RT_SHADOWS_OFF, "Shadow maps only.", "RayTracedSunShadows_Off" },

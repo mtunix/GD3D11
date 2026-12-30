@@ -64,6 +64,19 @@ uint2 LoadRtShadowMask( float2 svposXY )
 #endif
 }
 
+// How much of the sun or moon the screen-space contact shadows leave (SunContact.hlsl), 1 when off. Same callers as above.
+float LoadSunContact( float2 svposXY )
+{
+#ifdef SUN_CONTACT
+    [branch] if ( SunContactMaskIndex != 0u )
+    {
+        Texture2D<float> mask = GD_HEAP( SunContactMaskIndex - 1u );
+        return mask.Load( int3( svposXY, 0 ) );
+    }
+#endif
+    return 1.0;
+}
+
 // De-lights diffuse textures by lifting baked shadows and softening baked highlights
 float3 DelightDiffuse( float3 linearAlbedo )
 {

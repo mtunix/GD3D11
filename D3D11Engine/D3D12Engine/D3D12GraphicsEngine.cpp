@@ -616,6 +616,8 @@ bool D3D12GraphicsEngine::InitScene() {
         // untinted and undistorted while swimming — everything else renders as before.
         Logging::Wrn( "D3D12GraphicsEngine::Init: failed to create the underwater pipeline (no underwater screen effect)." );
     }
+    if ( !m_Pipelines.CreateSunContact() )
+        Logging::Wrn( "D3D12GraphicsEngine::Init: failed to create the sun contact shadow pipeline (no contact shadows without ray tracing)." );
     if ( !m_Pipelines.CreateAO() ) {
         // Non-fatal: SSAO is an opt-in visual enhancement (RendererSettings.AoMode, defaults to a real AO mode
         // but nothing else depends on it unconditionally). RenderSSAO() guards on the PSOs existing and just

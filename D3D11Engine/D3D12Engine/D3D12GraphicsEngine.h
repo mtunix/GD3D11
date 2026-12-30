@@ -441,6 +441,7 @@ private:
         OPT_TAA = 1u << 3,
         OPT_SSGI = 1u << 4,
         OPT_DISPLAY_CORRECTION = 1u << 5,   // the frame's target while brightness/contrast are not at 1.0
+        OPT_SUN_CONTACT = 1u << 6,
     };
     uint32_t WantedOptionalTargets() const;          // from the settings alone, so it can't change inside a frame
     void CreateOptionalTargets( uint32_t targets );  // GPU idle; a failed one is not retried before the next resize
@@ -509,7 +510,7 @@ private:
     struct LightCBData {   // HLSL LightCB (include/LightCB.hlsl)
         UINT LightCount, NumTilesX, LimitLightIntensity, PointShadowDynIndex, RtShadowMaskIndex;
         float ProjA, ProjB, NearZ, FarZ;
-        UINT LightGridStride;
+        UINT LightGridStride, SunContactMaskIndex;
     };
     static constexpr UINT kLightCbStride = 256;   // root-CBV alignment
     static constexpr UINT kLightCbSlots = 64;     // distinct LightCB values per frame
@@ -1312,6 +1313,17 @@ private:
     bool m_RtSunTraced = false;
     /** Builds the frame's ray-traced scene and the shadow mask; after the depth prepass, before the lit passes. */
     void TraceRtShadows();
+    // Screen-space contact shadows of the sun or moon (D3D12SunContact.cpp), while no rays trace it
+    bool CreateSunContactResources( INT2 size );
+    void RenderSunContactShadows();
+    Microsoft::WRL::ComPtr<Rhi::Resource> m_SunContactMask;
+    UINT m_SunContactSrvSlot = UINT_MAX;
+    UINT m_SunContactUavSlot = UINT_MAX;
+    INT2 m_SunContactSize = {};
+    bool m_SunContactInPixelState = false;
+    // As m_RtShadowMaskSlot and m_RtShadowMaskFrameSlot
+    UINT m_SunContactMaskSlot = UINT_MAX;
+    UINT m_SunContactMaskFrameSlot = UINT_MAX;
     /** The ray-traced sun is on and the sun is up, or the moon is traced too (RayTracedMoonShadows). */
     bool RtSunWanted() const;
     /** TLAS reach for every ray-traced consumer this frame. */

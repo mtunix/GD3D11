@@ -3977,6 +3977,25 @@ bool D3D12PipelineState::CreateUnderwater() {
     return true;
 }
 
+bool D3D12PipelineState::CreateSunContact() {
+    Rhi::Device* device = m_Device;
+    if ( !device ) return false;
+    D3D12RootLayout& rs = Layout( "SunContact" );
+    rs.AddConstants( 0, 16, D3D12_SHADER_VISIBILITY_ALL );   // 0: b0 SunContactCB
+    // 1: t0 the prepass depth, engine-owned like AOMain's
+    rs.AddTable( D3D12RootLayout::SRVRange( 0, 1, 0, D3D12RootLayout::RangeStatic ), D3D12_SHADER_VISIBILITY_ALL );
+    rs.AddTable( D3D12RootLayout::UAVRange( 0 ), D3D12_SHADER_VISIBILITY_ALL );   // 2: u0 OutMask
+    if ( !rs.Build( device ) ) return false;
+    SunContact.RootSig = rs.RootSig();
+    if ( !m_Shaders->CompileFromFile( "SunContact.hlsl", "CSMain", Shadermodel_CS, SunContact.CsBlob.ReleaseAndGetAddressOf() ) )
+        return false;
+    rs.ValidateShaders( { { SunContact.CsBlob.Get(), "SunContact.hlsl:CSMain", D3D12_SHADER_VISIBILITY_ALL } } );
+    Rhi::ComputePipelineStateDesc pso = {};
+    pso.pRootSignature = SunContact.RootSig.Get();
+    pso.CS = { SunContact.CsBlob->GetBufferPointer(), SunContact.CsBlob->GetBufferSize() };
+    return SUCCEEDED( device->CreateComputePipelineState( &pso, SunContact.PSO.ReleaseAndGetAddressOf() ) );
+}
+
 bool D3D12PipelineState::CreateAO() {
     // Simple screen-space AO (plan item #4, "SAO"). Two compute root sigs sharing one shape (b0 32-bit
     // consts, one SRV descriptor table, one UAV descriptor table): the main pass (Shaders/D3D12/SSAO.hlsl
@@ -5298,6 +5317,7 @@ bool D3D12PipelineState::ReloadAll( bool hdrEncodeActive, bool sceneEnabled, std
         optional( "Sharpen", &D3D12PipelineState::CreateSharpen );
         optional( "Fsr1", &D3D12PipelineState::CreateFsr1 );
         optional( "GammaCorrect", &D3D12PipelineState::CreateGammaCorrect );
+        optional( "SunContact", &D3D12PipelineState::CreateSunContact );
         optional( "AO", &D3D12PipelineState::CreateAO );
         optional( "Gtao", &D3D12PipelineState::CreateGtao );
         optional( "Motion", &D3D12PipelineState::CreateMotion );

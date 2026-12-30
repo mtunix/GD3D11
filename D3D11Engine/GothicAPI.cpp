@@ -7164,6 +7164,7 @@ XRESULT GothicAPI::SaveMenuSettings( const std::string& file ) {
     WritePrivateProfileStringA( "Shadows", "RayTracedSunShadowDistance", float_to_string( s.RayTracedSunShadowDistance, 0 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Shadows", "RayTracedPointShadows", to_string_locale_independent( (int)s.RayTracedPointShadows ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Shadows", "RayTracedContactShadows", to_string_locale_independent( s.RayTracedContactShadows ? TRUE : FALSE ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "Shadows", "SunContactShadows", to_string_locale_independent( s.SunContactShadows ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Shadows", "RayTracedMoonShadows", to_string_locale_independent( s.RayTracedMoonShadows ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Shadows", "EnableDynamicLighting", to_string_locale_independent( s.EnableDynamicLighting ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Shadows", "SmoothCameraUpdate", to_string_locale_independent( s.SmoothShadowCameraUpdate ? TRUE : FALSE ).c_str(), ini.c_str() );
@@ -7426,6 +7427,7 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
             1000.0f, 40000.0f );
         s.RayTracedPointShadows = rtShadows( GetPrivateProfileIntA( "Shadows", "RayTracedPointShadows", ds.RayTracedPointShadows, ini.c_str() ) );
         s.RayTracedContactShadows = GetPrivateProfileBoolA( "Shadows", "RayTracedContactShadows", ds.RayTracedContactShadows, ini );
+        s.SunContactShadows = GetPrivateProfileBoolA( "Shadows", "SunContactShadows", ds.SunContactShadows, ini );
         s.RayTracedMoonShadows = GetPrivateProfileBoolA( "Shadows", "RayTracedMoonShadows", ds.RayTracedMoonShadows, ini );
         s.NumShadowCascades = GetPrivateProfileIntA( "Shadows", "NumShadowCascades", ds.NumShadowCascades, ini.c_str() );
         s.ShadowCascadePCFLimit = GetPrivateProfileIntA( "Shadows", "ShadowCascadePCFLimit", ds.ShadowCascadePCFLimit, ini.c_str() );

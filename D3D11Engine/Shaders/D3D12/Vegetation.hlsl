@@ -169,8 +169,9 @@ float4 PSMain( VS_OUT i MSAA_COVERAGE_OUT ) : SV_TARGET
     // blades then self-shadowed into a uniform black mask (no shadow shape, just "fully occluded"), stepping
     // hard at every cascade split. Ngeo is near-edge-on to the sun, so the bias gets its full magnitude here.
     // Beyond the vegetation prepass the mask describes the ground behind the blade, not the blade
-    uint2 rtMask = i.fogDist < 7000.0 ? LoadRtShadowMask( i.clip.xy ) : uint2( 0, 0 );   // kVegetationPrepassRange, less a margin
-    float shadow = ComputeSunShadow( rtMask, i.wpos, Ngeo, 1.0 );
+    const bool inPrepass = i.fogDist < 7000.0;   // kVegetationPrepassRange, less a margin
+    uint2 rtMask = inPrepass ? LoadRtShadowMask( i.clip.xy ) : uint2( 0, 0 );
+    float shadow = ComputeSunShadow( rtMask, i.wpos, Ngeo, 1.0 ) * ( inPrepass ? LoadSunContact( i.clip.xy ) : 1.0 );
     // orm: AO=1 (g_full), roughness=0.9 (matte), metallic=0 — grass has no ORM map, so a diffuse-leaning default.
     // Screen-space AO applies here: grass now joins the depth prepass the mask is built from (VSDepthGBuf below,
     // range-limited by DrawVegetationDepthPrepass), so this pixel's mask entry describes the blade itself and

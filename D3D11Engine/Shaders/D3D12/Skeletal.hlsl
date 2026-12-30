@@ -177,7 +177,7 @@ float4 ShadeSkeletal( VS_OUT i, SurfGrad g )
     if ( !FarFieldIsAllLight() ) albedo = DelightDiffuse( albedo );
     float vertLighting = i.col.g;               // ModelColor green (white=1 for NPCs → no baked AO reduction)
     uint2 rtMask = LoadRtShadowMask( i.clip.xy );
-    float shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting );
+    float shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting ) * LoadSunContact( i.clip.xy );
     // Scene wetness (rain) — see World.hlsl's PSMain for why this runs after the cascade lookup.
     float3 V = normalize( CamPosWS - i.wpos );
     // Scene wetness/snow: the character's own (built up over time, SnowTracks) or, without it, the per-frame dusting

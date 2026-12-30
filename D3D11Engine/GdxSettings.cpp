@@ -252,6 +252,7 @@ void Registry::RegisterAll( Registry& r ) {
     GDX_FLOAT( RayTracedSunShadowDistance ).Range( 0.0f, 1000000.0f );
     GDX_ENUM( RayTracedPointShadows, RS::RT_SHADOWS_OFF, RS::RT_SHADOWS_ULTRA );
     GDX_BOOL( RayTracedContactShadows );
+    GDX_BOOL( SunContactShadows );
     GDX_BOOL( RayTracedMoonShadows );
     GDX_FLOAT( MinLightShadowUpdateRange );
     GDX_BOOL( PartialDynamicShadowUpdates );

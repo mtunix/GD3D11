@@ -191,7 +191,7 @@ float4 PSMain( VS_OUT i ) : SV_TARGET
     if ( !FarFieldIsAllLight() ) albedo = DelightDiffuse( albedo );
     float vertLighting = VobGroundLight( i.col );
     uint2 rtMask = LoadRtShadowMask( i.clip.xy );
-    float shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting );
+    float shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting ) * LoadSunContact( i.clip.xy );
     // Scene wetness (rain) — see World.hlsl's PSMain for why this runs after the cascade lookup.
     float3 V = normalize( CamPosWS - i.wpos );
     WetSurface wet = ApplySceneWeather( i.wpos, geomN, N, albedo, orm, SNOW_SURFACE_GROUND );
@@ -363,7 +363,7 @@ float4 ShadeVob( VS_OUT i, SurfGrad g )
     if ( !FarFieldIsAllLight() ) albedo = DelightDiffuse( albedo );
     float vertLighting = VobGroundLight( i.col );
     uint2 rtMask = LoadRtShadowMask( i.clip.xy );
-    float shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting );
+    float shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting ) * LoadSunContact( i.clip.xy );
     // Scene wetness (rain) — see World.hlsl's PSMain for why this runs after the cascade lookup.
     float3 V = normalize( CamPosWS - i.wpos );
     WetSurface wet = ApplySceneWeather( i.wpos, geomN, N, albedo, orm, SNOW_SURFACE_GROUND );

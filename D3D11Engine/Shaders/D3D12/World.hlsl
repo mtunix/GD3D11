@@ -266,7 +266,7 @@ float4 ShadeWorld( VS_OUT i, SurfGrad g, bool alphaTest, bool feedback = true )
     const float vertLighting = i.col.g;       // Gothic baked vertex lighting (green channel) as the AO modulator
     const uint2 rtMask = LoadRtShadowMask( i.clip.xy );
     float shadow = 1.0;
-    if ( !alphaTest ) shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting );
+    if ( !alphaTest ) shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting ) * LoadSunContact( i.clip.xy );
     // Every fetch uses the gradients of the original uv: POM shifts it per pixel.
 #if VIS_MATERIAL_LOOP
     const MaterialTexels mt = FetchMaterialTexels( i.uv, g, false );
@@ -277,7 +277,7 @@ float4 ShadeWorld( VS_OUT i, SurfGrad g, bool alphaTest, bool feedback = true )
 #endif
     if ( feedback ) MipFeedback( MatDiffuseIndex, g.uvDx, g.uvDy );
     if ( alphaTest ) CutoutClip( t.a );       // fixed alpha-test cutout (opaque textures have a==1 -> kept)
-    if ( alphaTest ) shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting );
+    if ( alphaTest ) shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting ) * LoadSunContact( i.clip.xy );
     const HeightCtx hc = HeightBegin( heightSlot, i.uv, g, geomN, i.wtan, i.pom.x, i.fogDist );
     if ( MatNormalIndex != 0xffffffff )       // bindless normal map (BC5/BC1, Z reconstructed) if this material has one
     {

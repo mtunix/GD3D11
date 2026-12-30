@@ -6,7 +6,9 @@
 #define D3D12_RTSUNINLINE_HLSL
 
 #if RT_SUN_INLINE
+#ifndef RT_WRAP_DECLARED
 SamplerState smpRtWrap : register( s3 );
+#endif
 #define RT_SCENE_HEAP_BASE ( RtSunSceneIndex - 1u )
 #define RT_SCENE_SAMPLER smpRtWrap
 #include "RtScene.hlsl"
@@ -34,8 +36,8 @@ float ComputeSunShadowTraced( float3 wpos, float3 N, float vertLighting )
     float vis = TraceVisibility( ray, 0xFF, true, max( footprint, 0.5 ) );
 
     float weight = saturate( ( RtSunDistance - viewDist ) / RtSunFadeBand );
-    [branch] if ( weight >= 1.0 ) return vis;
-    return lerp( ComputeSunShadow( wpos, N, vertLighting ), vis, weight );
+    [branch] if ( weight < 1.0 ) vis = lerp( ComputeSunShadowCsm( wpos, N, vertLighting ), vis, weight );
+    return UnderClouds( vis, wpos );
 }
 #else
 float ComputeSunShadowTraced( float3 wpos, float3 N, float vertLighting )

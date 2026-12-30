@@ -34,6 +34,7 @@ SamplerState smpLinearClamp : register( s1 );
 #undef RT_SCENE_HEAP_BASE
 #undef RT_SCENE_SAMPLER
 #include "include/DDGISample.hlsl"
+#include "include/CloudShadow.hlsl"
 #include "include/RtHitLights.hlsl"
 
 static const float kDdgiPi = 3.14159265;
@@ -173,7 +174,7 @@ float4 TraceProbeRay( float3 origin, float3 dir, float coneSpread )
 
     float NdotL = saturate( dot( N, SunDirWS ) );
     [branch] if ( NdotL > 0.0 && SunIntensity > 0.0 )
-        light += SrgbToLinear( SunColor ) * ( SunIntensity * NdotL * worldAO * Visibility( shadowOrigin, SunDirWS, 60000.0, true ) );
+        light += SrgbToLinear( SunColor ) * ( SunIntensity * NdotL * worldAO * Visibility( shadowOrigin, SunDirWS, 60000.0, true ) * CloudShadow( wpos, smpRtWrap ) );
 
     // Each light in reach costs a shadow ray
     uint traced = 0u;

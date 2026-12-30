@@ -852,6 +852,7 @@ struct GothicRendererSettings {
 
         DrawSky = true;
         DrawFog = true;
+        CloudShadowStrength = 0.6f;
         EnableLowClouds = false;
         LowCloudDensity = 1.0f;
         LowCloudScale = 1.0f;
@@ -1381,6 +1382,7 @@ struct GothicRendererSettings {
     bool DrawParticleEffects;
     bool DrawSky;
     bool DrawFog;
+    float CloudShadowStrength;  // D3D12/Vulkan: how much direct light drifting cloud shadows take, 0 = off
     bool EnableLowClouds;       // ray-marched cloud banks above the fog height (both backends)
     float LowCloudDensity;
     float LowCloudScale;        // horizontal size of the cloud islands

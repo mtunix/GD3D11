@@ -6982,6 +6982,7 @@ XRESULT GothicAPI::SaveMenuSettings( const std::string& file ) {
     WritePrivateProfileStringA( "General", "AtmosphericScattering", to_string_locale_independent( s.AtmosphericScattering ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "EnableFog", to_string_locale_independent( s.DrawFog ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "FogRange", float_to_string( s.FogRange , 2).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "General", "CloudShadowStrength", float_to_string( s.CloudShadowStrength, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "EnableLowClouds", to_string_locale_independent( s.EnableLowClouds ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "LowCloudDensity", float_to_string( s.LowCloudDensity, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "LowCloudScale", float_to_string( s.LowCloudScale, 2 ).c_str(), ini.c_str() );
@@ -7309,6 +7310,7 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
         s.ChangeWindowPreset = GetPrivateProfileIntA( "General", "ChangeToMode", 0, ini.c_str() );
         s.DrawFog = GetPrivateProfileBoolA( "General", "EnableFog", ds.DrawFog, ini );
         s.FogRange = GetPrivateProfileFloatA( "General", "FogRange", ds.FogRange, ini.c_str() );
+        s.CloudShadowStrength = std::clamp( GetPrivateProfileFloatA( "General", "CloudShadowStrength", ds.CloudShadowStrength, ini.c_str() ), 0.0f, 1.0f );
         s.EnableLowClouds = GetPrivateProfileBoolA( "General", "EnableLowClouds", ds.EnableLowClouds, ini );
         s.LowCloudDensity = std::clamp( GetPrivateProfileFloatA( "General", "LowCloudDensity", ds.LowCloudDensity, ini.c_str() ), 0.0f, 4.0f );
         s.LowCloudScale = std::clamp( GetPrivateProfileFloatA( "General", "LowCloudScale", ds.LowCloudScale, ini.c_str() ), 0.35f, 4.0f );

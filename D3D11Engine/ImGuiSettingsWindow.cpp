@@ -791,6 +791,11 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
     CheckRow( "Low Clouds", &settings.EnableLowClouds,
         "Drifting cloud banks above the valleys and along the horizon. Costs a half-resolution ray march.", "LowClouds" );
 
+    if ( IsD3D12() ) {
+        SliderFloatRow( "Cloud Shadows", "##CloudShadowStrength", &settings.CloudShadowStrength, 0.0f, 1.0f, "%.2f",
+            "Shadows of passing clouds drift over the land. 0 = off." );
+    }
+
     CheckRow( "Dynamic Weather", &settings.DynamicWeather,
         "Each day gets its own weather - clear, cloudy or overcast - derived from the game's sky. Needs Atmospheric Scattering." );
     ImGui::BeginDisabled( !settings.DynamicWeather );

@@ -15,6 +15,7 @@
 //   [560, 624) UploadDdgiConstants           — DdgiCBData     (kDdgiCbOffset     = 560)
 //   [624, 656) UploadWetnessConstants        — SnowCBData     (kSnowCbOffset     = 624)
 //   [656, 752) UploadFogSubConstants         — FogSubCBData   (kFogSubCbOffset   = 656)
+//   [752, 768) UploadCloudShadowConstants    — CloudShadowCBData (kCloudShadowCbOffset = 752)
 // Vegetation.hlsl applies no wetness/SSR and reads no ShadowMap.hlsl helpers for those fields, but must
 // still declare them so its copy of this same 512-byte resource keeps the sky-IBL tail at the right
 // offset — three (four, with Decal) disjoint writers into one layout.
@@ -86,7 +87,10 @@ cbuffer ShadowCB : register(SHADOWCB_REGISTER)
     // --- Darkening fog zones (kFogSubCbOffset = 656), UploadFogSubConstants: sun, sky and night light left = FOG_SUB_LIGHT
     float4   FogSubCenterAmount[FOG_SUB_MAX];
     float4   FogSubInvRadiusInner[FOG_SUB_MAX];
-    float4   ShadowCbTessGap[7];   // 752..864: the world tessellation block (b11, WorldTessCB.hlsl) lives here
+    // --- Cloud shadows (kCloudShadowCbOffset = 752), UploadCloudShadowConstants (include/CloudShadow.hlsl)
+    uint     CloudShadowNoise;     // 3D noise SRV slot + 1, 0 = off
+    float    CloudShadowStrength;  float2 CloudShadowDrift;
+    float4   ShadowCbTessGap[6];   // 768..864: the world tessellation block (b11, WorldTessCB.hlsl) lives here
     // --- Fires melting the snow (kSnowHeatCbOffset = 864), UploadWetnessConstants: SnowTracks::HeatSources, w = radius
     float4   SnowHeat[8];          // SNOW_HEAT_MAX
     // --- The camera's right and up in world space (kViewAxesCbOffset = 992), PrepareMetalReflections: ZenGinEnvUv

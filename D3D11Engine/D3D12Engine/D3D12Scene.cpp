@@ -3304,6 +3304,7 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 	// the surfaces the rain actually reaches. Unconditional (it also has to publish the "not wet" state) and
 	// necessarily AFTER PrepareRainShadowmap, which is what computes m_RainShadowViewProj.
 	UploadWetnessConstants();
+	UploadCloudShadowConstants();
 	// Rain/snow particle advance: ping-pongs the GPU particle buffer in place. Independent of the geometry
 	// passes below (only touches its own buffer); DrawRainParticles (later, alongside the PFX particles)
 	// reads the result.

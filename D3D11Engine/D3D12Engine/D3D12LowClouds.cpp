@@ -100,6 +100,24 @@ bool D3D12GraphicsEngine::EnsureLowCloudNoise() {
     return true;
 }
 
+void D3D12GraphicsEngine::UploadCloudShadowConstants() {
+    if ( !m_ShadowCBMapped[m_FrameIndex] ) return;
+    CloudShadowCBData cb = {};
+    GSky* sky = Engine::GAPI->GetSky();
+    const float setting = Engine::GAPI->GetRendererState().RendererSettings.CloudShadowStrength;
+    if ( setting > 0.0f && sky && !Engine::GAPI->IsIndoorWorld() ) {
+        // A low light would stretch the patches over the whole land; rain and overcast leave little direct light to shade
+        const float height = std::clamp( ( sky->GetMainLightDirection().y - 0.05f ) / 0.25f, 0.0f, 1.0f );
+        cb.Strength = setting * height * ( 1.0f - std::min( 1.0f, Engine::GAPI->GetRainFXWeight() * 2.0f ) ) * ( 1.0f - sky->GetOvercast() );
+        // With the low clouds' wind, but higher up and faster. Wraps where both noise scales repeat (CloudShadow.hlsl)
+        const double time = Engine::GAPI->GetTimeSeconds();
+        cb.Drift[0] = static_cast<float>( std::fmod( time * 495.0, 1560000.0 ) );
+        cb.Drift[1] = static_cast<float>( std::fmod( time * -300.0, 1560000.0 ) );
+        if ( cb.Strength > 0.0f && EnsureLowCloudNoise() ) cb.Noise = m_LowCloudNoiseSrvSlot + 1;
+    }
+    memcpy( m_ShadowCBMapped[m_FrameIndex] + kCloudShadowCbOffset, &cb, sizeof( cb ) );
+}
+
 void D3D12GraphicsEngine::GenerateLowClouds() {
     m_LowCloudLayerSrvSlot = UINT_MAX;
     m_LowCloudDepthSrvSlot = UINT_MAX;

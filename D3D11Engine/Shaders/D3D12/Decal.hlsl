@@ -36,6 +36,9 @@ Texture2DArray          PointShadowCubes : register(t5);
 #include "include/AOCB.hlsl"
 SamplerState smpAoClamp : register(s1);
 #include "include/ScreenSpaceAO.hlsl"
+SamplerState smpRtWrap : register(s3);   // linear WRAP
+#define RT_WRAP_DECLARED
+#define CLOUD_SHADOW_SAMPLER smpRtWrap   // smp clamps
 // SrgbToLinear, ComputeSunShadow, ComputeSunLightingPBR and AccumTiledPointLights live here — the same
 // implementations World.hlsl/Vob.hlsl shade with, so a decal cannot drift away from the surface it sits on.
 #include "include/PBRLighting.hlsl"

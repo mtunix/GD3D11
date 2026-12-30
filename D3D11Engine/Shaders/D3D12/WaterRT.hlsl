@@ -28,6 +28,7 @@ static const uint kFlagShadowRays = 1u, kFlagAlphaShadows = 2u, kFlagScreenReuse
 
 #include "include/RtScene.hlsl"
 #include "include/RtHitLights.hlsl"
+#include "include/CloudShadow.hlsl"
 SamplerState smpClamp : register( s1 );
 
 static const float PI = 3.14159265;
@@ -187,6 +188,7 @@ float3 LightSurface( float3 albedo, float3 N, float3 wpos, float vertLighting, b
     [branch] if ( NdotL > 0.0 && SunIntensity > 0.0 )
     {
         if ( castShadowRay ) shadow = TraceSunShadow( wpos + N * 4.0, SunDirWS );
+        shadow *= CloudShadow( wpos, smpWrap );
     }
     float3 direct = albedo * ( 1.0 / PI ) * sunCol * SunIntensity * NdotL * shadow * worldAO;
     float3 night = albedo * SrgbToLinear( NightFill ) * worldAO;

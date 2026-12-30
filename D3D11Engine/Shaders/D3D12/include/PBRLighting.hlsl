@@ -50,6 +50,10 @@
 // Rain wet surface and water-film lobes (WetSurface, WetCoatSpecular), shared with the D3D11 deferred passes.
 #include "../../include/RainWetnessSample.h"
 #include "RtShadowMask.hlsl"
+#include "CloudShadow.hlsl"
+#ifndef CLOUD_SHADOW_SAMPLER
+#define CLOUD_SHADOW_SAMPLER smp   // must wrap
+#endif
 
 // This pixel's ray-traced shadow mask; 0 (nothing traced) when the pass doesn't read one. Only passes whose surface
 // is the depth prepass' surface may call this: the mask belongs to that surface.
@@ -293,7 +297,7 @@ float SampleCascadePCF( float c, float texelWorld, float2 uv, float depth )
 // point — exactly D3D11's scheme, where `float shadow = vertLighting;` is the initialiser of both PS_Diffuse's
 // shadow and ComputeCascadedShadowValueSoft's (ShadowSampling.h), surviving whenever the cascade search
 // fails. Returning a flat 1.0 here (as this used to) hands full sun to any interior past the CSM range.
-float ComputeSunShadow( float3 wpos, float3 N, float vertLighting )
+float ComputeSunShadowCsm( float3 wpos, float3 N, float vertLighting )
 {
     [branch] if ( SunIntensity <= 0.0 ) return 0.0;   // no sun or moon: every use of the result is scaled by SunIntensity
     const float margin = 1.5 / ShadowMapSize;   // (the kernel step now lives in SampleCascadePCF)
@@ -345,13 +349,25 @@ float ComputeSunShadow( float3 wpos, float3 N, float vertLighting )
     return ( last && blend > 0.0 ) ? lerp( sh, vertLighting, blend ) : sh;
 }
 
+// Every sun shadow ends here: takes off what drifting clouds hold back
+float UnderClouds( float shadow, float3 wpos )
+{
+    [branch] if ( shadow <= 0.0 ) return 0.0;
+    return shadow * CloudShadow( wpos, CLOUD_SHADOW_SAMPLER );
+}
+
+float ComputeSunShadow( float3 wpos, float3 N, float vertLighting )
+{
+    return UnderClouds( ComputeSunShadowCsm( wpos, N, vertLighting ), wpos );
+}
+
 // ComputeSunShadow with the ray-traced sun where the mask has it, cross-faded into the CSM at its edge
 float ComputeSunShadow( uint2 rtMask, float3 wpos, float3 N, float vertLighting )
 {
     float weight = ( rtMask.x & kRtMaskTraced ) != 0u ? RtMaskSunWeight( rtMask ) : 0.0;
-    [branch] if ( weight >= 1.0 ) return RtMaskSunVisibility( rtMask );
-    float csm = ComputeSunShadow( wpos, N, vertLighting );
-    return weight > 0.0 ? lerp( csm, RtMaskSunVisibility( rtMask ), weight ) : csm;
+    float shadow = RtMaskSunVisibility( rtMask );
+    [branch] if ( weight < 1.0 ) shadow = lerp( ComputeSunShadowCsm( wpos, N, vertLighting ), shadow, weight );
+    return UnderClouds( shadow, wpos );
 }
 
 // The bindless ORM SRV index (MatOrmIndex, b6) packs the FxMap's channel layout into its top 2 bits — see

@@ -135,7 +135,7 @@ float3 TraceMetalRays( float3 wpos, float3 geomN, float3 R )
                 {
                     const float NdotL = saturate( dot( N, SunDirWS ) );
                     if ( NdotL <= 0.0 || SunIntensity <= 0.0 ) continue;
-                    pending = lf_t3( albedo * ( 1.0 / PBR_PI ) * SrgbToLinear( SunColor ) * ( SunIntensity * NdotL * ao ) );
+                    pending = lf_t3( albedo * ( 1.0 / PBR_PI ) * SrgbToLinear( SunColor ) * ( SunIntensity * NdotL * ao * CloudShadow( hitPos, smp ) ) );
                     rayDir = SunDirWS;
                     tMax = 60000.0;
                 }

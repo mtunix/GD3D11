@@ -2393,7 +2393,8 @@ private:
     bool CreateLowCloudConstantBuffers();
     void GenerateLowClouds();                                      // before water, which reflects the layer
     void AddLowCloudCompositePass( class D3D12RenderGraph& graph );   // after the fog composition
-    bool EnsureLowCloudNoise();                                    // fills the noise on first use (low clouds, fog zones)
+    bool EnsureLowCloudNoise();                                    // fills the noise on first use (low clouds, fog zones, cloud shadows)
+    void UploadCloudShadowConstants();                             // the cloud shadow block of the shadow CB; every world frame
 
     // --- Fog zone volumes (D3D12FogZones.cpp) ----------------------------------------------------------------
     // [0,1280) FogZoneConstantBuffer (b2), [1280,1792) the atmosphere (b1); filled once per frame by GenerateFogZones.
@@ -2836,6 +2837,13 @@ private:
         XMFLOAT4 CenterAmount[3];     // kFogZoneMaxSub
         XMFLOAT4 InvRadiusInner[3];
     };
+    // Cloud shadows, written by UploadCloudShadowConstants; mirrors the CloudShadow fields of include/ShadowCB.hlsl
+    static constexpr UINT kCloudShadowCbOffset = kFogSubCbOffset + sizeof( FogSubCBData );
+    struct CloudShadowCBData {
+        UINT  Noise;       // low cloud noise SRV slot + 1, 0 = off
+        float Strength;
+        float Drift[2];    // how far the pattern has travelled, world units
+    };
     // World tessellation block (b11 WorldTessCB, root CBV at 256-aligned offset); mirrors Shaders/D3D12/include/WorldTess.hlsl
     static constexpr UINT kWorldTessCbOffset = 768;
     struct WorldTessCBData {
@@ -2877,7 +2885,7 @@ private:
     static_assert( kSnowCbOffset == 624 && sizeof( SnowCBData ) == 32, "SnowCBData mirrors the snow block of ShadowCB.hlsl" );
     static_assert( kSnowCbOffset + sizeof( SnowCBData ) <= kWorldTessCbOffset, "SnowCBData ends before the tessellation block" );
     static_assert( kFogSubCbOffset == 656 && sizeof( FogSubCBData ) == 96, "FogSubCBData mirrors the FogSub block of ShadowCB.hlsl" );
-    static_assert( kFogSubCbOffset + sizeof( FogSubCBData ) <= kWorldTessCbOffset, "FogSubCBData ends before the tessellation block" );
+    static_assert( kCloudShadowCbOffset == 752 && kCloudShadowCbOffset + sizeof( CloudShadowCBData ) <= kWorldTessCbOffset, "CloudShadowCBData ends before the tessellation block" );
     static_assert( kWorldTessCbOffset % 256 == 0 && kWorldTessCbOffset + sizeof( WorldTessCBData ) <= kShadowCbSize, "WorldTessCBData ends the shadow CB" );
     /** Every world frame once the camera is final: the camera/factor block (b11) the HS/DS and the lit world PS read. */
     void UploadWorldTessConstants();

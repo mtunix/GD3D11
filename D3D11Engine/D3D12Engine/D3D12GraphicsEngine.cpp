@@ -1610,7 +1610,8 @@ bool D3D12GraphicsEngine::CreateShadowConstantBuffer() {
     // The per-frame-in-flight shadow CB every lit pass binds (b3 on the world/VOB root sig). Small and written
     // once per frame, so a persistently-mapped UPLOAD buffer per frame context — no ring offset needed.
     //
-    // kShadowCbSize: several owners write DISJOINT byte ranges of the same buffer, so none clobbers another.
+    // kShadowCbSize: several owners write DISJOINT byte ranges of the same buffer, so none clobbers another; some of
+    // them here, more on top of ShadowCB.hlsl.
     // [0, kWetnessCbOffset)  D3D12ShadowMap::Prepare       — cascade view-projs + sun dir/color/strength + texels
     // [kWetnessCbOffset, ..) UploadWetnessConstants        — scene wetness (needs the rain-shadow camera first)
     // [kAoReprojCbOffset,..) UNUSED HOLE                   — was the AO-mask reprojection block; see the header

@@ -1,6 +1,8 @@
 // Additively composites the final (mip-0) bloom pyramid result onto the HDR scene-color target. Fullscreen
 // triangle (same trick as Tonemap.hlsl's VSFullscreen), drawn with additive blend so the PS output is simply
 // added on top of whatever's already in the render target — no need to read the destination.
+#include "../include/BloomLimit.hlsl"
+
 cbuffer BloomCompositeCB : register(b0) { float B_Intensity; }
 Texture2D    TX_Bloom : register(t0);
 SamplerState smp      : register(s0);
@@ -17,5 +19,5 @@ VS_OUT VSFullscreen( uint vid : SV_VertexID )
 float4 PSComposite( VS_OUT i ) : SV_TARGET
 {
     float3 bloom = TX_Bloom.Sample( smp, i.uv ).rgb;
-    return float4( bloom * B_Intensity, 1.0 );
+    return float4( LimitGlowColor( bloom ) * B_Intensity, 1.0 );
 }

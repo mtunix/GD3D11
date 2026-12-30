@@ -17,6 +17,7 @@ cbuffer TonemapCB : register(b0)
     float AutoExposureDarkCap; float SubCamera; uint _pad;
 };
 #include "../include/AutoExposure.h"
+#include "../include/BloomLimit.hlsl"
 Texture2D    SceneHDR : register(t0);
 SamplerState smp      : register(s0);
 // Dynamic exposure (CS_LumReduce/CS_LumAdapt): [0] = this frame's temporally-adapted average scene luminance.
@@ -222,7 +223,7 @@ float4 PSTonemap( VS_OUT i ) : SV_TARGET
     [branch] if ( BloomIntensity > 0.0 )
     {
         Texture2D<float4> bloom = ResourceDescriptorHeap[BloomIndex];
-        scene += bloom.SampleLevel( smp, i.uv, 0 ).rgb * BloomIntensity;
+        scene += LimitGlowColor( bloom.SampleLevel( smp, i.uv, 0 ).rgb ) * BloomIntensity;
     }
     float3 hdr = scene * exposureFactor;
 

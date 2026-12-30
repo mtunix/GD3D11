@@ -11,6 +11,7 @@
 #include "ConstantBufferStructs.h"
 #include "GothicAPI.h"
 #include "TexturePool.h"
+#include "StaticLightFarField.h"
 
 extern bool FeatureLevel10Compatibility;
 
@@ -169,8 +170,11 @@ XRESULT D3D11PFX_Bloom::Render( ID3D11RenderTargetView* output, ID3D11ShaderReso
 
     context->CSSetShader( nullptr, nullptr, 0 );
 
-    // --- Composite: additively blend the (half-res) bloom onto the scene ---
+    // --- Composite: blend the (half-res) bloom onto the scene. Without tone mapping after it, adding would clip. ---
+    const bool toneMapped = settings.EnableHDR && !GetStaticLightFarField().UsesEngineLight();   // as ResolveWorldImage
+    cb.B_ScreenBlend = toneMapped ? 0.0f : 1.0f;
     Engine::GAPI->GetRendererState().BlendState.SetAdditiveBlending();
+    if ( !toneMapped ) Engine::GAPI->GetRendererState().BlendState.DestBlend = GothicBlendStateInfo::BF_INV_SRC_COLOR;
     Engine::GAPI->GetRendererState().BlendState.SetDirty();
     Engine::GAPI->GetRendererState().DepthState.DepthBufferCompareFunc =
         GothicDepthBufferStateInfo::CF_COMPARISON_ALWAYS;

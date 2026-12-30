@@ -9,6 +9,8 @@
 // used to build the rest of the bloom pyramid.
 //--------------------------------------------------------------------------------------
 
+#include <include/BloomLimit.hlsl>
+
 SamplerState SS_LinearClamp : register( s0 );
 Texture2D TX_Source : register( t0 );
 
@@ -74,7 +76,7 @@ float3 KarisGroup( float3 a, float3 b, float3 c, float3 d )
 }
 
 // Soft-knee quadratic threshold (Unreal/COD). Below (threshold-knee): 0. Above
-// (threshold): passes through. In between: smooth quadratic ramp.
+// (threshold): LimitGlow. In between: smooth quadratic ramp.
 float3 ApplyThreshold( float3 color )
 {
     float knee = max( B_Knee, 1e-4f );
@@ -82,7 +84,7 @@ float3 ApplyThreshold( float3 color )
     float br = max( color.r, max( color.g, color.b ) );
     float rq = clamp( br - curve.x, 0.0f, curve.y );
     rq = curve.z * rq * rq;
-    color *= max( rq, br - B_Threshold ) / max( br, 1e-5f );
+    color *= LimitGlow( max( rq, br - B_Threshold ) ) / max( br, 1e-5f );
     return color;
 }
 #endif

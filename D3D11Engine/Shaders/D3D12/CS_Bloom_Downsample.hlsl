@@ -10,6 +10,8 @@
 // as a separate D3D12/ file since D3D12ShaderBackend only looks under shaders/D3D12/.
 //--------------------------------------------------------------------------------------
 
+#include "../include/BloomLimit.hlsl"
+
 SamplerState SS_LinearClamp : register( s0 );
 Texture2D TX_Source : register( t0 );
 
@@ -79,7 +81,7 @@ float3 ApplyThreshold( float3 color )
     float br = max( color.r, max( color.g, color.b ) );
     float rq = clamp( br - curve.x, 0.0f, curve.y );
     rq = curve.z * rq * rq;
-    color *= max( rq, br - B_Threshold ) / max( br, 1e-5f );
+    color *= LimitGlow( max( rq, br - B_Threshold ) ) / max( br, 1e-5f );
     return color;
 }
 #endif

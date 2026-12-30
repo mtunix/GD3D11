@@ -246,7 +246,8 @@ struct BloomConstantBuffer {
     float B_Knee;          // soft-knee width (prefilter)
     float B_Intensity;     // composite strength
     float B_FilterRadius;  // upsample tent radius
-    float2 B_Pad;
+    float B_ScreenBlend;   // composite: 1 = onto a display-ready scene
+    float B_Pad;
 };
 
 struct HDRSettingsConstantBuffer {

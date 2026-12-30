@@ -4382,9 +4382,9 @@ bool D3D12PipelineState::CreateSky() {
     // DrawSky binds it, and untouched for the rest of the frame.
     rs.AddCBV( 1, D3D12_SHADER_VISIBILITY_PIXEL, 0, D3D12RootLayout::RootDataStatic );
     rs.AddConstants( 2, 16, D3D12_SHADER_VISIBILITY_VERTEX );   // 2: b2 World (dome scale + camera translation)
-    // 3: b3 SkyMaterialCB — { cloud/night/moon SRV slots + pad, moon centre px, moon half-size px, moon colour }
-    rs.AddConstants( 3, 12, D3D12_SHADER_VISIBILITY_PIXEL );
-    Sky.PullRootParam = rs.AddSRV( 0, D3D12_SHADER_VISIBILITY_VERTEX );   // 4: t0 dome VB (VERTEX_PULL only). 48 DWORDs.
+    // 3: b3 SkyMaterialCB — { cloud/night/moon SRV slots + pad, moon centre px, moon half-size px, moon colour, night sky }
+    rs.AddConstants( 3, 13, D3D12_SHADER_VISIBILITY_PIXEL );
+    Sky.PullRootParam = rs.AddSRV( 0, D3D12_SHADER_VISIBILITY_VERTEX );   // 4: t0 dome VB (VERTEX_PULL only). 49 DWORDs.
     // s0: linear WRAP — both sky layers are scrolled by world XZ well outside [0,1] and are authored to tile
     // (D3D11 samples them through its SS_Linear wrap sampler).
     rs.AddStaticSampler( D3D12RootLayout::SamplerLinear( 0, D3D12_SHADER_VISIBILITY_PIXEL,

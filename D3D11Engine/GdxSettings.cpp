@@ -161,6 +161,7 @@ void Registry::RegisterAll( Registry& r ) {
     GDX_BOOL( DrawParticleEffects );
     GDX_BOOL( DrawSky );
     GDX_BOOL( DrawFog ).ReloadD3D11( ShaderCategory::Other );
+    GDX_FLOAT( NightSkyStrength ).Range( 0.0f, 2.0f );
     GDX_BOOL( EnableLowClouds );
     GDX_FLOAT( LowCloudDensity ).Range( 0.0f, 4.0f );
     GDX_FLOAT( LowCloudScale ).Range( 0.35f, 4.0f );

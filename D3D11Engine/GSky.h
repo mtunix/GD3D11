@@ -193,6 +193,9 @@ public:
     /** 0 = clear, 1 = fully overcast; smoothed over real time. */
     float GetOvercast() const { return Overcast; }
 
+    /** How much of the procedural night sky (Shaders/include/NightSky.hlsl) shows: the setting, less by day and in bad weather. */
+    float GetNightSkyAmount() const;
+
     /** Subtle cloud tint, (1,1,1) = neutral, at most +-10% per channel. */
     XMFLOAT3 GetWeatherTint() const { return WeatherTint; }
 

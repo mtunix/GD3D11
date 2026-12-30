@@ -768,6 +768,12 @@ namespace {
     }
 }
 
+float GSky::GetNightSkyAmount() const {
+    const float dark = std::clamp( ( -AtmosphereCB.AC_LightPos.y - 0.1f ) * 5.0f, 0.0f, 1.0f );
+    const float clear = ( 1.0f - Overcast ) * ( 1.0f - std::min( 1.0f, AtmosphereCB.AC_RainFXWeight * 2.0f ) );
+    return Engine::GAPI->GetRendererState().RendererSettings.NightSkyStrength * dark * clear;
+}
+
 float GSky::GetSunDimWeight( float rainWeight ) const {
     return std::max( std::min( 1.0f, rainWeight * 2.0f ), 0.7f * Overcast );
 }

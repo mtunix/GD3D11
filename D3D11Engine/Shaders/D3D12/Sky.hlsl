@@ -22,6 +22,7 @@
 //--------------------------------------------------------------------------------------
 
 #include "include/AtmosphericScattering.hlsl"   // declares the Atmosphere cbuffer at b1
+#include "../include/NightSky.hlsl"
 #include "../include/SceneColorDither.hlsl"         // R11G11B10 scene colour: the sky gradient bands without it
 
 cbuffer SkyViewProjCB : register( b0 ) { float4x4 ViewProj; };
@@ -43,6 +44,7 @@ cbuffer SkyMaterialCB : register( b3 )
 
     // rgb = RenderPlanets' color0->color1 tint by moon height, a = its accumulated fade (horizon, fog, rain).
     float4 MoonColor;
+    float NightSkyAmount;   // GSky::GetNightSkyAmount, 0 = only the star texture
 };
 
 SamplerState smpSky  : register( s0 );   // linear WRAP  — the tiling cloud/star layers
@@ -79,7 +81,7 @@ float3 SrgbToLinear( float3 c )
 // AC_Time-driven rates, the clouds are tinted toward the atmosphere colour as the sun sets
 // (saturate(AC_LightPos.y)), and the stars fade in only once the sun is actually below the horizon
 // (saturate(-AC_LightPos.y * 4)) so they never show in daylight.
-float3 ApplySkyLayers( float3 atmoColor, float3 worldPos )
+float3 ApplySkyLayers( float3 atmoColor, float3 worldPos, float moonCover )
 {
     float4 clouds = float4( 0.0f, 0.0f, 0.0f, 0.0f );
     if ( CloudIndex != 0xFFFFFFFF )
@@ -107,10 +109,14 @@ float3 ApplySkyLayers( float3 atmoColor, float3 worldPos )
     clouds.rgb = lerp( clouds.rgb, dot( clouds.rgb, float3( 0.2126f, 0.7152f, 0.0722f ) ) * AC_Weather.yzw, 0.6f * overcast ) * ( 1.0f - 0.25f * overcast );
     night = lerp( 0.0f, night, saturate( -AC_LightPos.y * 4 ) ); // Make sure stars are only visible at night
 
-    atmoColor = lerp( atmoColor, clouds.rgb, clouds.a * lerp( 0.4f, 0.85f, overcast ) );
+    const float cover = clouds.a * lerp( 0.4f, 0.85f, overcast );
+    atmoColor = lerp( atmoColor, clouds.rgb, cover );
 
     // Apply stars
     atmoColor += night * 0.4f;
+    const float3 skyDir = normalize( worldPos - AC_SpherePosition - AC_CameraPos );
+    const float pixelAngle = max( length( ddx( skyDir ) ), length( ddy( skyDir ) ) );
+    atmoColor += NightSky( skyDir, AC_Time, pixelAngle, NightSkyAmount * saturate( 1.0f - 1.8f * cover ) * ( 1.0f - moonCover ) );
 
     return atmoColor;
 }
@@ -121,9 +127,10 @@ float3 ApplySkyLayers( float3 atmoColor, float3 worldPos )
 // Whatever the moon texture currently is, is what gets drawn — the CPU side resolves it through
 // zCMaterial::GetAniTexture(), so if the material carries a texture animation (which is how Gothic varies the
 // moon's appearance from night to night) the current frame is what lands here. No phase logic in the shader.
-float3 ApplyMoon( float3 atmoColor, float2 pixelPos )
+// rgb = the light to add, a = how much of the stars behind it is hidden
+float4 SampleMoon( float2 pixelPos )
 {
-    if ( MoonIndex == 0xFFFFFFFF ) return atmoColor;
+    if ( MoonIndex == 0xFFFFFFFF ) return 0.0f;
 
     // Pixel -> sprite UV, counter-rotated by MoonRotationAngle to apply the parallactic tilt.
     float2 delta = pixelPos - MoonCenterPx;
@@ -131,24 +138,28 @@ float3 ApplyMoon( float3 atmoColor, float2 pixelPos )
     sincos( MoonRotationAngle, sinR, cosR );
     delta = float2( delta.x * cosR + delta.y * sinR, delta.y * cosR - delta.x * sinR );
     float2 uv = delta / MoonHalfSizePx * 0.5f + 0.5f;
-    if ( any( uv != saturate( uv ) ) ) return atmoColor;   // outside the sprite
+    if ( any( uv != saturate( uv ) ) ) return 0.0f;   // outside the sprite
 
     Texture2D<float4> moonTex = GD_HEAP( MoonIndex );
     float4 m = moonTex.Sample( smpClamp, uv );
 
+    // Its brightness covers them: the sprite is opaque out to its black corners
+    const float cover = saturate( 1.5f * max( m.r, max( m.g, m.b ) ) * m.a * MoonColor.a );
+
     // Premultiplied additive: texel * its own alpha * the planet tint * the accumulated fade. Matches
     // ADD blending of a vertex-colour-modulated sprite without needing a second draw or blend state.
-    return atmoColor + SrgbToLinear( m.rgb ) * m.a * MoonColor.rgb * MoonColor.a;
+    return float4( SrgbToLinear( m.rgb ) * m.a * MoonColor.rgb * MoonColor.a, cover );
 }
 
 // Camera inside the atmosphere shell — the in-game case. The *2.0f matches PS_Atmosphere.
 float4 PSMain( VS_OUT i ) : SV_TARGET
 {
     float3 atmoColor = ApplyAtmosphericScatteringSky( GetAtmosphere(), i.worldPos ) * 2.0f;
-    atmoColor = ApplySkyLayers( atmoColor, i.worldPos );
+    const float4 moon = SampleMoon( i.clip.xy );
+    atmoColor = ApplySkyLayers( atmoColor, i.worldPos, moon.a );
 	atmoColor *= AC_SkyHorizonFade( GetAtmosphere(), i.worldPos );
 
-    return float4( DitherSceneColor( ApplyMoon( atmoColor, i.clip.xy ), uint2( i.clip.xy ) ), 1.0f );
+    return float4( DitherSceneColor( atmoColor + moon.rgb, uint2( i.clip.xy ) ), 1.0f );
 }
 
 // Camera above AC_OuterRadius. D3D11's PS_AtmosphereOuter draws the bare scattering with no cloud/star

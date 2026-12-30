@@ -3,6 +3,8 @@
 //--------------------------------------------------------------------------------------
 
 #include <AtmosphericScattering.h>
+#define NIGHT_SKY_BAND 0.006f   // this renderer's night sky is nearly black
+#include <include/NightSky.hlsl>
 #include <include/SceneColorDither.hlsl>   // R11G11B10 scene colour: the sky gradient bands without it
 
 cbuffer cbPerFrame : register( b0 )
@@ -30,7 +32,8 @@ cbuffer MoonCB : register( b2 )
 	float4 Moon_Color;
 
 	float Moon_RotationAngle;   // radians, clockwise from screen-up - the moon's parallactic tilt
-	float3 Moon_Pad0;
+	float Moon_NightSky;        // GSky::GetNightSkyAmount, 0 = only the star texture
+	float2 Moon_Pad0;
 };
 
 //--------------------------------------------------------------------------------------
@@ -107,17 +110,12 @@ PS_OUTPUT PSMain( PS_INPUT Input )
 	night.rgb = lerp(0.0f, night, saturate(-AC_LightPos.y * 4)); // Make sure stars are only visible at night
 
 
-	atmoColor = lerp(atmoColor, clouds.rgb, clouds.a * lerp(0.4f, 0.85f, overcast));
+	float cover = clouds.a * lerp(0.4f, 0.85f, overcast);
+	atmoColor = lerp(atmoColor, clouds.rgb, cover);
 	
-	// Apply stars
-	atmoColor += night * 0.4f;
-	atmoColor *= AC_SkyHorizonFade( Input.vWorldPosition );
-
-	// Apply the moon, over the stars and ADDITIVELY (zRND_ALPHA_FUNC_ADD, as RenderPlanets draws it), tinted
-	// by the height-interpolated planet colour. Whatever frame the moon material currently holds is what got
-	// bound - the material's texture animation is how Gothic varies the moon from night to night, so there is
-	// deliberately no phase logic here.
-	// Moon_Color.a is a cbuffer scalar (frame-uniform), not per-pixel data.
+	// The moon, added over the stars at the end (zRND_ALPHA_FUNC_ADD, as RenderPlanets draws it). No phases here:
+	// Gothic changes the moon from night to night through the material's texture animation.
+	float4 moon = 0.0f;   // a = how much of the stars behind it is hidden
 	[branch]
 	if ( Moon_Color.a > 0.0f )
 	{
@@ -131,12 +129,26 @@ PS_OUTPUT PSMain( PS_INPUT Input )
 		{
 			float4 m = TX_Moon.Sample( SS_Clamp, moonUV );
 
+			// Its brightness covers them: the sprite is opaque out to its black corners
+			float moonCover = saturate( 1.5f * max( m.r, max( m.g, m.b ) ) * m.a * Moon_Color.a );
+
 			// Premultiplied additive: texel * its own alpha * the planet tint * the accumulated fade. Matches
 			// ADD blending of a vertex-colour-modulated sprite without needing a second draw or blend state.
-			atmoColor += m.rgb * m.a * Moon_Color.rgb * Moon_Color.a;
+			moon = float4( m.rgb * m.a * Moon_Color.rgb * Moon_Color.a, moonCover );
 		}
 	}
 
+	// Apply stars
+	atmoColor += night * 0.4f;
+	float3 skyDir = normalize( Input.vWorldPosition - AC_SpherePosition - AC_CameraPos );
+	float pixelAngle = max( length( ddx( skyDir ) ), length( ddy( skyDir ) ) );
+	// This renderer keeps the sky in gamma space; light adds up in linear
+	[branch]
+	if ( Moon_NightSky > 0.0f )
+		atmoColor = pow( pow( max( atmoColor, 0.0f ), 2.2f ) + NightSky( skyDir, AC_Time, pixelAngle, Moon_NightSky * saturate( 1.0f - 1.8f * cover ) * ( 1.0f - moon.a ) ), 1.0f / 2.2f );
+	atmoColor *= AC_SkyHorizonFade( Input.vWorldPosition );
+
+	atmoColor += moon.rgb;
 
 	// The sky world matrix uses XMMatrixTranspose(scale * translation), which strips the
 	// camera-position translation out of positionWorld.  What's left is v_local * OuterRadius,

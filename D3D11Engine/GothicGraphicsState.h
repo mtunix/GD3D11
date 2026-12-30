@@ -852,6 +852,7 @@ struct GothicRendererSettings {
 
         DrawSky = true;
         DrawFog = true;
+        NightSkyStrength = 1.0f;
         EnableLowClouds = false;
         LowCloudDensity = 1.0f;
         LowCloudScale = 1.0f;
@@ -1381,6 +1382,7 @@ struct GothicRendererSettings {
     bool DrawParticleEffects;
     bool DrawSky;
     bool DrawFog;
+    float NightSkyStrength;     // twinkling stars, Milky Way and shooting stars, 0 = only the star texture
     bool EnableLowClouds;       // ray-marched cloud banks above the fog height (both backends)
     float LowCloudDensity;
     float LowCloudScale;        // horizontal size of the cloud islands

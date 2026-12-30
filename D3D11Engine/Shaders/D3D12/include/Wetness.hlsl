@@ -25,6 +25,7 @@ float SampleRainOpenAbove( float3 wpos )
 }
 
 #include "Snow.hlsl"
+#include "ShoreWetness.hlsl"
 
 // Snow and wetness of one fragment, sharing one rain-map lookup. Snow goes over the wet surface, and where it lies the
 // ground is not wet (the film, puddles and sheen scale with what is left). N/albedo/orm (AO, roughness, metallic)

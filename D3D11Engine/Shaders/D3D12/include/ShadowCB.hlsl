@@ -15,6 +15,7 @@
 //   [560, 624) UploadDdgiConstants           — DdgiCBData     (kDdgiCbOffset     = 560)
 //   [624, 656) UploadWetnessConstants        — SnowCBData     (kSnowCbOffset     = 624)
 //   [656, 752) UploadFogSubConstants         — FogSubCBData   (kFogSubCbOffset   = 656)
+//   [1024, 1056) UploadShoreConstants         — ShoreCBData  (kShoreCbOffset    = 1024)
 // Vegetation.hlsl applies no wetness/SSR and reads no ShadowMap.hlsl helpers for those fields, but must
 // still declare them so its copy of this same 512-byte resource keeps the sky-IBL tail at the right
 // offset — three (four, with Decal) disjoint writers into one layout.
@@ -92,6 +93,8 @@ cbuffer ShadowCB : register(SHADOWCB_REGISTER)
     // --- The camera's right and up in world space (kViewAxesCbOffset = 992), PrepareMetalReflections: ZenGinEnvUv
     // FarCascadeFade: 0..1, how far the last cascade has faded into the baked light (SkipFarCascadeIndoors)
     float3   ViewAxisX;            float FarCascadeFade;   float4 ViewAxisY;
+    // --- Wet shores (kShoreCbOffset = 1024), UploadShoreConstants. ShoreLineIndex = SRV slot + 1, 0 = off.
+    float4   ShoreLineMapping;     uint  ShoreLineIndex;   float ShoreWetness;   float2 ShorePad;
 };
 
 #endif // D3D12_SHADOWCB_HLSL

@@ -132,6 +132,7 @@ bool AttachWaterBob( VobInfo* vi, const std::map<int, std::map<int, WorldMeshSec
     if ( !MatchesIdentifierList( visualName, identifiers ) && !MatchesIdentifierList( vob->GetObjectName().ToView(), identifiers ) ) {
         return false;
     }
+    vi->IsFloatingPlant = true;
 
     // The flat, wave-animated water triangle right under the plant whose surface its lowest point rests on
     const XMFLOAT3 pos = vob->GetPositionWorld();

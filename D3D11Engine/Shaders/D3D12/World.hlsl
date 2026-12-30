@@ -307,6 +307,7 @@ float4 ShadeWorld( VS_OUT i, SurfGrad g, bool alphaTest, bool feedback = true )
     if ( !FarFieldIsAllLight() ) albedo = DelightDiffuse( albedo );
     // Scene wetness (rain) and ground snow, after the cascade lookup like D3D11. Perturbs N/albedo/orm in place.
     float3 V = normalize( CamPosWS - i.wpos );
+    if ( BacklitClassOf( MatOrmIndex ) == 0 ) ApplyShoreWetness( i.wpos, albedo, orm );   // cutouts there are water plants
     WetSurface wet = ApplySceneWeather( i.wpos, geomN, N, albedo, orm, SNOW_SURFACE_GROUND );
     float ssao = SampleScreenSpaceAO( i.clip.xy );
     float3 rgb;

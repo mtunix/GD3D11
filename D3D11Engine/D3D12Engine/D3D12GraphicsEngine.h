@@ -2866,9 +2866,19 @@ private:
     // Fires melting the snow (SnowTracks::HeatSources), after the tessellation block; mirrors ShadowCB.hlsl SnowHeat
     static constexpr UINT kSnowHeatCbOffset = kWorldTessCbOffset + sizeof( WorldTessCBData );
     static constexpr UINT kSnowHeatCbBytes = 8 * 16;   // SNOW_HEAT_MAX float4
-    static constexpr UINT kShadowCbSize = 1024;
+    // Wet shores, written by UploadShoreConstants; mirrors the shore fields of include/ShadowCB.hlsl
+    static constexpr UINT kShoreCbOffset = 1024;
+    struct ShoreCBData {
+        XMFLOAT4 Mapping;       // ShoreField::GetLineMapping
+        uint32_t LineIndex;     // ShoreField::GetLineTexture SRV slot + 1, 0 = off
+        float Wetness;          // RendererSettings.ShoreWetness
+        float Pad[2];
+    };
+    static constexpr UINT kShadowCbSize = 1280;
+    static_assert( kShoreCbOffset + sizeof( ShoreCBData ) <= kShadowCbSize, "the shore block ends the shadow CB" );
+    void UploadShoreConstants();
     static constexpr UINT kViewAxesCbOffset = kSnowHeatCbOffset + kSnowHeatCbBytes;   // PrepareMetalReflections, two float4
-    static_assert( kViewAxesCbOffset + 32 <= kShadowCbSize, "the view axes end the shadow CB" );
+    static_assert( kViewAxesCbOffset + 32 <= kShoreCbOffset, "the view axes end before the shore block" );
     static_assert( kSnowHeatCbOffset == 864 && kSnowHeatCbOffset + kSnowHeatCbBytes <= kShadowCbSize, "SnowHeat ends the shadow CB" );
     static_assert( kFarFieldCbOffset + sizeof( FarFieldCBData ) <= kWorldTessCbOffset, "FarFieldCBData ends before the tessellation block" );
     static_assert( kSsgiCbOffset + sizeof( SsgiCBData ) <= kWorldTessCbOffset, "SsgiCBData ends before the tessellation block" );

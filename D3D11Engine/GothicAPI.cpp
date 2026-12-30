@@ -5434,7 +5434,8 @@ void GothicAPI::CollectVisibleVobs(
             vii.GP_Slot |= playerFocusVob == it->Vob ? 1 << 31 : 0;
             // Bit 30: StaticVob flag, read by the D3D12 point-shadow static-VOB gather (CPU-only, no shader use).
             vii.GP_Slot |= it->Vob->GetFlags().StaticVob ? 1u << 30 : 0;
-            vii.GP_Slot |= GpSlotEngineLightBits( it->EngineLight ) | ( DWORD( it->ItemEnv ) << kGpSlotItemEnvShift );
+            vii.GP_Slot |= GpSlotEngineLightBits( it->EngineLight ) | ( DWORD( it->ItemEnv ) << kGpSlotItemEnvShift )
+                | ( it->IsFloatingPlant ? kGpSlotShoreDry : 0u );
 
             zTAnimationMode aniMode = it->Vob->GetVisualAniMode();
             if ( aniMode != zVISUAL_ANIMODE_NONE ) {
@@ -7132,6 +7133,7 @@ XRESULT GothicAPI::SaveMenuSettings( const std::string& file ) {
     WritePrivateProfileStringA( "Display", "OceanCustomClarity", float_to_string( s.OceanCustomClarity, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "OceanCustomTexture", float_to_string( s.OceanCustomTexture, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WaterShoreFoam", to_string_locale_independent( (int)s.WaterShoreFoam ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "Display", "ShoreWetness", float_to_string( s.ShoreWetness, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WaterShoreFoamStyle", to_string_locale_independent( (int)s.WaterShoreFoamStyle ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WaterWakes", to_string_locale_independent( s.WaterWakes ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "GroundSnow", to_string_locale_independent( s.GroundSnow ? TRUE : FALSE ).c_str(), ini.c_str() );
@@ -7572,6 +7574,7 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
         s.OceanCustomTexture = std::clamp( GetPrivateProfileFloatA( "Display", "OceanCustomTexture", ds.OceanCustomTexture, ini ), 0.0f, 1.0f );
         s.WaterShoreFoam = static_cast<GothicRendererSettings::E_WaterShoreFoam>( std::clamp<INT>( GetPrivateProfileIntA( "Display", "WaterShoreFoam", ds.WaterShoreFoam, ini.c_str() ),
             GothicRendererSettings::WATER_FOAM_OFF, GothicRendererSettings::WATER_FOAM_ALL ) );
+        s.ShoreWetness = std::clamp( GetPrivateProfileFloatA( "Display", "ShoreWetness", ds.ShoreWetness, ini ), 0.0f, 1.0f );
         s.WaterShoreFoamStyle = static_cast<GothicRendererSettings::E_WaterShoreFoamStyle>( std::clamp<INT>(
             GetPrivateProfileIntA( "Display", "WaterShoreFoamStyle", ds.WaterShoreFoamStyle, ini.c_str() ),
             GothicRendererSettings::WATER_FOAM_STYLE_SIMPLE, GothicRendererSettings::WATER_FOAM_STYLE_COAST ) );

@@ -944,6 +944,12 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
     };
     ImGui::BeginDisabled( settings.WaterShoreFoam == GothicRendererSettings::WATER_FOAM_OFF );
     ComboRow( "Shore Foam Style", "##WaterShoreFoamStyle", shoreFoamStyles, &settings.WaterShoreFoamStyle );
+    if ( IsD3D12() ) {
+        ImGui::BeginDisabled( settings.WaterShoreFoamStyle != GothicRendererSettings::WATER_FOAM_STYLE_COAST );
+        SliderFloatRow( "Wet Shores", "##ShoreWetness", &settings.ShoreWetness, 0.0f, 1.0f, "%.2f",
+            "Ground, rocks and piers are darker and shinier along the water. Needs the coast simulation." );
+        ImGui::EndDisabled();
+    }
     ImGui::EndDisabled();
 
 #if defined(BUILD_GOTHIC_2_6_fix) || defined(BUILD_GOTHIC_1_CLASSIC)

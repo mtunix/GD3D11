@@ -19,8 +19,14 @@ public:
 
     GfxTexture* GetTexture() const { return Texture.get(); }
 
+    /** For the wet shores (D3D12/Vulkan, else null), at half the resolution over the same area: x + y = height of the nearest
+        water surface, reaching some way inland (x alone is very low further off), z = signed distance to the shoreline. */
+    GfxTexture* GetLineTexture() const { return LineTexture.get(); }
+
     /** xy = world xz of the field's corner, zw = 1 / its extent: uv = ( xz - xy ) * zw. */
     const DirectX::XMFLOAT4& GetMapping() const { return Mapping; }
+    /** The same for GetLineTexture, whose last texels reach past an odd-sized field. */
+    const DirectX::XMFLOAT4& GetLineMapping() const { return LineMapping; }
 
     /** The field as the shaders read it at a world position: signed distance to the shoreline and water depth (world units),
         optionally the (unnormalised) seaward direction. Far from any shore (30000, 5000, no direction) outside the field. */
@@ -32,7 +38,9 @@ public:
 
 private:
     std::unique_ptr<GfxTexture> Texture;
+    std::unique_ptr<GfxTexture> LineTexture;
     DirectX::XMFLOAT4 Mapping = {};
+    DirectX::XMFLOAT4 LineMapping = {};
     std::vector<uint16_t> Depth;      // half floats, the field's depth channel
     std::vector<uint16_t> Distance;   // and its signed shoreline distance channel
     std::vector<uint16_t> SeawardX;   // and its seaward direction

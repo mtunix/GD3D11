@@ -120,7 +120,7 @@ struct VS_IN
     // VobInstanceInfo::{windStrenth, canBeAffectedByPlayer} (@132/@136) — 0 for non-wind-flagged vobs, so the
     // branches below are no-ops for ordinary instances (matches D3D11's per-instance InstanceWind.x/y > 0 gate).
     float2   iwind    : INSTANCE_WINDFLUENCE;
-    // VobInstanceInfo::GP_Slot (@140) — bit 31 is the focus-highlight flag, bits 19..27 the engine light (below), 16..18 the item shine.
+    // VobInstanceInfo::GP_Slot (@140) — bit 31 is the focus-highlight flag, bits 19..27 the engine light (below), 16..18 the item shine, 0 dry shore.
     uint     igpslot  : INSTANCE_GP_SLOT;
 };
 // light: the original renderer's ambient level for this vob (EngineLightScale); scales everything but point lights.
@@ -194,6 +194,7 @@ float4 PSMain( VS_OUT i ) : SV_TARGET
     float shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting );
     // Scene wetness (rain) — see World.hlsl's PSMain for why this runs after the cascade lookup.
     float3 V = normalize( CamPosWS - i.wpos );
+    if ( BacklitClassOf( MatOrmIndex ) == 0 && !( i.gpSlot & 1u ) ) ApplyShoreWetness( i.wpos, albedo, orm );   // not on plants (kGpSlotShoreDry)
     WetSurface wet = ApplySceneWeather( i.wpos, geomN, N, albedo, orm, SNOW_SURFACE_GROUND );
     float ssao = SampleScreenSpaceAO( i.clip.xy );
     float3 rgb = ComputeSunLightingPBR( i.wpos, N, albedo, vertLighting, shadow, orm.g, orm.b, orm.r, ssao, WetBaseSpecularScale( wet ),
@@ -366,6 +367,7 @@ float4 ShadeVob( VS_OUT i, SurfGrad g )
     float shadow = ComputeSunShadow( rtMask, i.wpos, geomN, vertLighting );
     // Scene wetness (rain) — see World.hlsl's PSMain for why this runs after the cascade lookup.
     float3 V = normalize( CamPosWS - i.wpos );
+    if ( BacklitClassOf( MatOrmIndex ) == 0 && !( i.gpSlot & 1u ) ) ApplyShoreWetness( i.wpos, albedo, orm );   // not on plants (kGpSlotShoreDry)
     WetSurface wet = ApplySceneWeather( i.wpos, geomN, N, albedo, orm, SNOW_SURFACE_GROUND );
     float ssao = SampleScreenSpaceAO( i.clip.xy );
     // Reflection overlay, applied after the lighting: see SurfaceOverlay

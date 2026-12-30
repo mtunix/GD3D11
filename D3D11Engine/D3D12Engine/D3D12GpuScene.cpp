@@ -274,7 +274,7 @@ void D3D12GpuScene::WriteInstance( uint32_t slot, uint8_t* dst ) const {
         }
         gp = ( vi->Vob->GetFlags().StaticVob ? kGpSlotStatic : 0u ) | ( vi->IsIndoorVob ? kGpSlotIndoor : 0u )
             | ( m_SlotState[slot] == kSlotLive ? 0u : kGpSlotHidden ) | GpSlotEngineLightBits( vi->EngineLight )
-            | ( DWORD( vi->ItemEnv ) << kGpSlotItemEnvShift );
+            | ( DWORD( vi->ItemEnv ) << kGpSlotItemEnvShift ) | ( vi->IsFloatingPlant ? kGpSlotShoreDry : 0u );
     }
     vii.GP_Slot = gp;
     memcpy( dst, &vii, kInstanceBytes );

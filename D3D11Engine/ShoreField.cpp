@@ -24,6 +24,8 @@ namespace {
     constexpr float kMaxDistance = 30000.0f;
     constexpr float kNone = -FLT_MAX;
     constexpr float kFar = 1e20f;                  // distance transform: not a site
+    constexpr float kLineReach = 400.0f;           // how far inland the water height is needed (ShoreWetness.hlsl)
+    constexpr float kLineNone = -32768.0f;
     constexpr int   kBlurRadius = 2;               // texels; smooths the seaward direction
 
     enum class ETriangleKind { Skip, Water, Ground };
@@ -194,6 +196,49 @@ namespace {
         }
     }
 
+    /** ShoreField::GetLineTexture's texels: the open water's height, carried kLineReach inland. */
+    std::vector<uint16_t> BuildLine( const Grid& g, const std::vector<float>& height, const std::vector<uint16_t>& field, int& w, int& h ) {
+        w = ( g.Width + 1 ) / 2;
+        h = ( g.Height + 1 ) / 2;
+        std::vector<float> level( static_cast<size_t>( w ) * h, kNone );
+        for ( int z = 0; z < g.Height; ++z )
+            for ( int x = 0; x < g.Width; ++x ) {
+                float& l = level[static_cast<size_t>( z / 2 ) * w + x / 2];
+                l = std::max( l, height[g.Index( x, z )] );
+            }
+        // Each pass carries it one texel along an axis, so only 1/sqrt(2) of one along a diagonal
+        const int passes = static_cast<int>( std::ceil( kLineReach * 1.4143f / ( 2.0f * g.Cell ) ) ) + 1;
+        std::vector<float> next;
+        for ( int pass = 0; pass < passes; ++pass ) {
+            next = level;
+            for ( int z = 0; z < h; ++z )
+                for ( int x = 0; x < w; ++x ) {
+                    const size_t i = static_cast<size_t>( z ) * w + x;
+                    if ( level[i] != kNone ) continue;
+                    if ( x > 0 ) next[i] = std::max( next[i], level[i - 1] );
+                    if ( x + 1 < w ) next[i] = std::max( next[i], level[i + 1] );
+                    if ( z > 0 ) next[i] = std::max( next[i], level[i - w] );
+                    if ( z + 1 < h ) next[i] = std::max( next[i], level[i + w] );
+                }
+            level.swap( next );
+        }
+        std::vector<uint16_t> texels( level.size() * 4 );
+        for ( int z = 0; z < h; ++z )
+            for ( int x = 0; x < w; ++x ) {
+                const size_t i = static_cast<size_t>( z ) * w + x;
+                // Two halves: multiples of 64 are exact in the first, the rest is small
+                const float coarse = level[i] == kNone ? kLineNone : std::round( level[i] / 64.0f ) * 64.0f;
+                texels[i * 4 + 0] = PackedVector::XMConvertFloatToHalf( coarse );
+                texels[i * 4 + 1] = PackedVector::XMConvertFloatToHalf( level[i] == kNone ? 0.0f : level[i] - coarse );
+                const int x0 = x * 2, z0 = z * 2, x1 = std::min( x0 + 1, g.Width - 1 ), z1 = std::min( z0 + 1, g.Height - 1 );
+                float distance = 0.0f;
+                for ( const size_t cell : { g.Index( x0, z0 ), g.Index( x1, z0 ), g.Index( x0, z1 ), g.Index( x1, z1 ) } )
+                    distance += 0.25f * PackedVector::XMConvertHalfToFloat( field[cell * 4] );
+                texels[i * 4 + 2] = PackedVector::XMConvertFloatToHalf( distance );
+            }
+        return texels;
+    }
+
     template <typename T>
     void Release( std::vector<T>& v ) { std::vector<T>().swap( v ); }
 }
@@ -233,7 +278,8 @@ std::unique_ptr<ShoreField> ShoreField::Bake( const std::map<int, std::map<int, 
     g.Width = std::clamp( static_cast<int>( std::ceil( ( maxX - g.MinX ) / g.Cell ) ), 1, kMaxResolution );
     g.Height = std::clamp( static_cast<int>( std::ceil( ( maxZ - g.MinZ ) / g.Cell ) ), 1, kMaxResolution );
 
-    std::vector<uint16_t> texels;
+    std::vector<uint16_t> texels, line;
+    int lineWidth = 0, lineHeight = 0;
     size_t landCount = 0;
     size_t waterCount = 0;
     try {
@@ -256,6 +302,8 @@ std::unique_ptr<ShoreField> ShoreField::Bake( const std::map<int, std::map<int, 
 
         // Classify; `water` becomes the depth, `top`/`floor` the distance-transform inputs
         std::vector<uint8_t> land( g.Count() );
+        std::vector<float> openWater;
+        if ( Engine::IsModernBackend() ) openWater = water;
         for ( size_t i = 0; i < g.Count(); ++i ) {
             land[i] = top[i] != kNone && ( floor[i] == kNone || top[i] - floor[i] < kOverhangClearance );
             float depth = 0.0f;
@@ -264,6 +312,7 @@ std::unique_ptr<ShoreField> ShoreField::Bake( const std::map<int, std::map<int, 
                 ++waterCount;
             } else {
                 ++landCount;
+                if ( !openWater.empty() ) openWater[i] = kNone;
             }
             water[i] = depth;
             top[i] = land[i] ? 0.0f : kFar;
@@ -299,6 +348,7 @@ std::unique_ptr<ShoreField> ShoreField::Bake( const std::map<int, std::map<int, 
                 texels[i * 4 + 3] = PackedVector::XMConvertFloatToHalf( std::clamp( gz, -1.0f, 1.0f ) );
             }
         }
+        if ( !openWater.empty() ) line = BuildLine( g, openWater, texels, lineWidth, lineHeight );
     } catch ( const std::bad_alloc& ) {
         Logging::Wrn( "Shore field: out of memory for {}x{} texels, shore waves and foam fall back to screen space", g.Width, g.Height );
         return nullptr;
@@ -311,6 +361,11 @@ std::unique_ptr<ShoreField> ShoreField::Bake( const std::map<int, std::map<int, 
         return nullptr;
     }
     field->Texture->SetDebugName( "ShoreField" );
+    if ( !line.empty() && ( Engine::GraphicsEngine->CreateTexture( field->LineTexture ) != XR_SUCCESS || !field->LineTexture
+        || field->LineTexture->Init( INT2( lineWidth, lineHeight ), GfxTexture::TF_R16G16B16A16_FLOAT, 1, line.data(), "ShoreLine" ) != XR_SUCCESS ) ) {
+        Logging::Wrn( "Shore field: no wet shores, texture creation failed ({}x{})", lineWidth, lineHeight );
+        field->LineTexture.reset();
+    }
     field->Width = g.Width;
     field->Height = g.Height;
     field->MinX = g.MinX;
@@ -327,6 +382,8 @@ std::unique_ptr<ShoreField> ShoreField::Bake( const std::map<int, std::map<int, 
         field->SeawardZ[i] = texels[i * 4 + 3];
     }
     field->Mapping = XMFLOAT4( g.MinX, g.MinZ, 1.0f / ( g.Width * g.Cell ), 1.0f / ( g.Height * g.Cell ) );
+    if ( field->LineTexture )
+        field->LineMapping = XMFLOAT4( g.MinX, g.MinZ, 0.5f / ( lineWidth * g.Cell ), 0.5f / ( lineHeight * g.Cell ) );
 
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count();
     Logging::Inf( "Shore field: {}x{} texels of {:.0f} units at ({:.0f}, {:.0f}), {} land / {} water, {} ms",
@@ -335,7 +392,7 @@ std::unique_ptr<ShoreField> ShoreField::Bake( const std::map<int, std::map<int, 
 }
 
 namespace {
-    // WaterFoamHash / WaterFoamNoise of include/WaterSurf.hlsl: PCG2D in integer math, so the CPU matches the GPU bit for bit
+    // WaterFoamHash / WaterFoamNoise of include/WaterFoamNoise.hlsl: PCG2D in integer math, so the CPU matches the GPU bit for bit
     float SurfHash( int cx, int cz ) {
         uint32_t vx = static_cast<uint32_t>( cx ) * 1664525u + 1013904223u;
         uint32_t vz = static_cast<uint32_t>( cz ) * 1664525u + 1013904223u;

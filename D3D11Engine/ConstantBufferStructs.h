@@ -36,6 +36,9 @@ inline constexpr DWORD kGpSlotEngineLightShift = 19;
 inline constexpr DWORD kGpSlotItemEnvShift = 16;
 /** D3D11: GP_Slot bits 0..15 index the per-visual wind metadata (VS_ExInstancedObj.hlsl), below the item bits. */
 inline constexpr DWORD kGpSlotWindIndexMask = ( 1u << kGpSlotItemEnvShift ) - 1u;
+/** D3D12/Vulkan: GP_Slot bit 0 keeps wet shores off the vob: floating plants, what characters carry. Decoded by Vob.hlsl.
+    On D3D11 the wind index takes its place. */
+inline constexpr DWORD kGpSlotShoreDry = 1u;
 inline DWORD GpSlotEngineLightBits( uint8_t level ) {
     return level == 255 ? 0u : kGpSlotEngineLightFlag | ( DWORD( level ) << kGpSlotEngineLightShift );
 }

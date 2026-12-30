@@ -6582,6 +6582,7 @@ void D3D12GraphicsEngine::PrepareFrameSkeletals( std::vector<SkeletalVobInfo*>& 
                                 attachFarField && GetStaticLightFarField().IsActive() );
                             // Focus-highlight bit for node-attached MOBs (tree-saw trunks, beds) — mirrors Vob.hlsl's VSMainAttach.
                             vii.GP_Slot |= ( playerFocusVob && playerFocusVob == vi->Vob ) ? ( 1u << 31 ) : 0u;
+                            if ( vi->Vob->GetVobType() == zVOB_TYPE_NSC ) vii.GP_Slot |= kGpSlotShoreDry;   // like the body
                             vii.windStrenth = attFatness;             // reinterpreted as Fatness — see VSMainAttach
                             vii.canBeAffectedByPlayer = attScaling;   // reinterpreted as Scaling — see VSMainAttach
                             const UINT instOffset = m_VobInstanceBufferOffset;

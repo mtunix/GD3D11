@@ -884,3 +884,18 @@ void D3D12GraphicsEngine::DrawWaterSurfaces() {
     Engine::GAPI->GetRendererState().RendererInfo.FrameDrawnTriangles += drawnIndices / 3;
     ClearFrameWaterSurfaces();
 }
+
+void D3D12GraphicsEngine::UploadShoreConstants() {
+    if ( !m_ShadowCBMapped[m_FrameIndex] ) return;
+    ShoreCBData cb = {};
+    const float wetness = Engine::GAPI->GetRendererState().RendererSettings.ShoreWetness;
+    if ( const ShoreField* field = wetness > 0.0f ? Engine::GAPI->GetShoreField() : nullptr ) {
+        D3D12Texture* line = D3D12Texture::From( field->GetLineTexture() );
+        if ( line && line->HasSRV() ) {
+            cb.Mapping = field->GetLineMapping();
+            cb.LineIndex = line->GetSrvSlot() + 1;
+            cb.Wetness = wetness;
+        }
+    }
+    memcpy( m_ShadowCBMapped[m_FrameIndex] + kShoreCbOffset, &cb, sizeof( cb ) );
+}

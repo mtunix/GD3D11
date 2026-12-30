@@ -7,7 +7,7 @@
 struct WorldMeshSectionInfo;
 
 /** Gives `vi` a WaterBob when its visual or vob name matches `identifiers` (WaterProfile.h's list syntax) and it
-    rests on the surface of water with ground waves. */
+    rests on the surface of water with ground waves. Any match becomes a VobInfo::IsFloatingPlant. */
 bool AttachWaterBob( VobInfo* vi, const std::map<int, std::map<int, WorldMeshSectionInfo>>& sections, std::string_view identifiers );
 
 /** Moves the bob to where the water's vertex waves put the surface at `totalTimeMs` (GothicAPI::GetTotalTime);

@@ -541,6 +541,7 @@ void D3D12GraphicsEngine::UploadWetnessConstants() {
     memcpy( m_ShadowCBMapped[m_FrameIndex] + kSnowHeatCbOffset, SnowTracks::HeatSources(), kSnowHeatCbBytes );
 
     UploadFogSubConstants();
+    UploadShoreConstants();
 }
 
 bool D3D12GraphicsEngine::CreateRainShadowResources() {

@@ -8,6 +8,7 @@
 #include "zCMaterial.h"
 #include "zCPolygon.h"
 #include "zCVob.h"
+#include "PhotoMode.h"
 
 using namespace DirectX;
 
@@ -467,7 +468,11 @@ void BspPortalCuller::Solve( FXMMATRIX worldToClip, const XMFLOAT3& cameraPositi
         // No camera vob yet (menu / level transition) - do not cull anything.
         ambiguous = true;
     } else {
-        if ( zCPolygon* ground = cameraVob->GetGroundPoly() ) {
+        if ( PhotoMode::IsActive() ) {
+            // It moves the camera without Gothic, which leaves the ground poly at the starting place
+            if ( const uint16_t below = FindSectorBelow( cameraPosition ); below != SECTOR_OUTDOOR )
+                camSectors.push_back( below );
+        } else if ( zCPolygon* ground = cameraVob->GetGroundPoly() ) {
             if ( ground->IsPortal() ) {
                 // Standing in a doorway: the ground poly cannot name one room. Fall through to
                 // the leaf lookup below, which returns every sector touching this spot.

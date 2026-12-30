@@ -760,7 +760,7 @@ public:
     bool IsMaterialActive( zCMaterial* mat ) const;
 
     /** Sets the current input state. Keeps an internal count of how many times it was disabled. */
-    void SetEnableGothicInput( bool value );
+    void SetEnableGothicInput( bool value, bool withVobs = true );
 
     /** Returns the midpoint of the current world */
     WorldInfo* GetLoadedWorldInfo() { return LoadedWorldInfo.get(); }

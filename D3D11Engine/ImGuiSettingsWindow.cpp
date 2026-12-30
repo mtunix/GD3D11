@@ -334,6 +334,10 @@ void RenderDisplayTab( ImGuiShim& shim, GothicRendererSettings& settings ) {
     SliderFloatRow( "Brightness", "##Brightness", &settings.BrightnessValue, 0.10f, 3.0f );
     SliderFloatRow( "Contrast", "##Contrast", &settings.GammaValue, 0.20f, 2.0f );
 
+    ImGui::SeparatorText( "Photo Mode" );
+    ImGui::TextWrapped( "Shift+F11 stops the game, hides the interface and lets the camera fly.\n"
+        "Move: W A S D, up and down: E and Q, faster: Shift, slower: Alt. Look: mouse or arrow keys. Back: Esc or Shift+F11." );
+
     ImGui::SeparatorText( "HDR Display Output" );
 
     CheckRow( "HDR Monitor Output [*]", &settings.HDR_Monitor,

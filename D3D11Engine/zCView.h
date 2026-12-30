@@ -4,6 +4,7 @@
 #include "HookedFunctions.h"
 #include "zViewTypes.h"
 #include "UIRenderer2D.h"
+#include "PhotoMode.h"
 
 
 class zCViewDraw {
@@ -98,6 +99,7 @@ public:
                     thisptr->font, thisptr->fontColor.dword );
                 return;
             }
+            if ( PhotoMode::HidesUI() ) return;
             Engine::GraphicsEngine->DrawString(
                 std::string_view{ s.ToChar(), len },
                 static_cast<float>( x ),

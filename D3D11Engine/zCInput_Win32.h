@@ -4,6 +4,7 @@
 #include "ImGuiShim.h"
 #include "Engine.h"
 #include "GothicAPI.h"
+#include "PhotoMode.h"
 
 class zCInput_Win32 {
 public:
@@ -16,8 +17,8 @@ public:
     }
 
     static uint16_t __fastcall hooked_GetKey( zCInput_Win32* thisptr, void* pUnkn, int repeat, int delayed ) {
-        if ( Engine::ImGuiHandle && Engine::ImGuiHandle->GetBlockGameInput() ) {
-            // no input to gothic while settings is open
+        if ( PhotoMode::IsActive() || ( Engine::ImGuiHandle && Engine::ImGuiHandle->GetBlockGameInput() ) ) {
+            // no input to gothic in photo mode or while settings is open
             return 0;
         }
         

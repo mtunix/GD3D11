@@ -39,6 +39,7 @@ using Microsoft::WRL::ComPtr;
 #include "D3D12GpuScene.h"
 #include "D3D12GpuTimers.h"
 #include "D3D12GpuWorld.h"
+#include "../PhotoMode.h"
 
 static_assert( D3D12ShadowMap::kBackBufferMax == D3D12GraphicsEngine::kBackBufferMax,
     "D3D12ShadowMap's per-frame ring array bound must match the engine's" );
@@ -551,7 +552,7 @@ bool D3D12ShadowMap::UpdateFarCascadeFade() {
 		m_IndoorSeconds = m_FarCascadeFade = 0.0f;
 		return false;
 	}
-	const float dt = std::clamp( Engine::GAPI->GetFrameTimeSec(), 0.0f, 0.1f );
+	const float dt = std::clamp( PhotoMode::FrameSeconds( Engine::GAPI->GetFrameTimeSec() ), 0.0f, 0.1f );
 	m_IndoorSeconds = Engine::GAPI->GetPortalCuller().IsViewerIndoors() ? std::min( m_IndoorSeconds + dt, kIndoorDelay ) : 0.0f;
 	const float step = dt / kFadeSeconds;
 	m_FarCascadeFade = std::clamp( m_FarCascadeFade + ( m_IndoorSeconds >= kIndoorDelay ? step : -step ), 0.0f, 1.0f );

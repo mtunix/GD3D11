@@ -1,4 +1,5 @@
 #pragma once
+#include "../PhotoMode.h"
 #include "d3d.h"
 #include "MyDirect3DVertexBuffer7.h"
 #include <stdio.h>
@@ -518,6 +519,7 @@ public:
 		ui.SetBeforeFirstRecord( []( void* device ) { static_cast<MyDirect3DDevice7*>( device )->FlushFF2DBatch(); }, this );
 
 		GdxSettings::ApplyPendingChanges();   // settings API writes queued since the last frame
+		PhotoMode::Update();
 		Engine::GraphicsEngine->OnBeginFrame();
 		return S_OK;
 	}
@@ -662,6 +664,7 @@ public:
 		intended: a texture/state/viewport change, or any non-UI draw path. */
 	void FlushFF2DBatch() {
 		if ( m_FF2DBatch.empty() ) return;
+		if ( PhotoMode::HidesUI() && !m_FF2DBatchIsSky ) return m_FF2DBatch.clear();
 
 		Engine::GraphicsEngine->DrawVertexArray( m_FF2DBatch.data(), static_cast<unsigned int>(m_FF2DBatch.size()) );
 		m_FF2DBatch.clear();

@@ -34,6 +34,7 @@
 #include "D3D12RenderGraph.h"
 #include "InstancingUtils.h"
 #include "../RHI/GpuDebug.h"
+#include "../PhotoMode.h"
 #include <memory>
 
 // CAS constant setup (ffxCasSetup) for RenderSharpen — the same CPU-side call D3D11PFX_CAS::Apply makes.
@@ -434,7 +435,7 @@ void D3D12GraphicsEngine::RenderLuminanceAdapt() {
 
 	// --- Level 2: reduce partial sums -> one temporally-adapted luminance value ---
 	struct LumAdaptCB { UINT NumPartials; float DeltaTime; UINT FirstFrame; float Tau; };
-	LumAdaptCB adaptCb = { groupsX * groupsY, Engine::GAPI->GetDeltaTime(), m_LumAdaptInitialized ? 0u : 1u,
+	LumAdaptCB adaptCb = { groupsX * groupsY, PhotoMode::FrameSeconds( Engine::GAPI->GetDeltaTime() ), m_LumAdaptInitialized ? 0u : 1u,
 		std::max( Engine::GAPI->GetRendererState().RendererSettings.AutoExposureSpeed, 0.0f ) };
 	m_CmdList->SetPipelineState( m_Pipelines.LumAdapt.PSO.Get() );
 	m_CmdList->SetComputeRootSignature( m_Pipelines.LumAdapt.RootSig.Get() );

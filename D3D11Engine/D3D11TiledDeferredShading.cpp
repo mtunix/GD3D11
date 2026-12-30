@@ -16,6 +16,7 @@
 #include "D3D11Effect.h"
 #include "D3D11ShadowMap.h"
 #include "D3D11ShaderManager.h"
+#include "PhotoMode.h"
 
 using namespace DirectX;
 using Microsoft::WRL::ComPtr;
@@ -618,7 +619,7 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
     // Applied through a per-light eased scale rather than switched on and off - see
     // VobLightInfo::UnshadowedRangeScale. Framerate-independent exponential approach.
     constexpr float kClampEaseSeconds = 0.3f;
-    const float clampDt = std::clamp( Engine::GAPI->GetFrameTimeSec(), 0.0f, 0.1f );
+    const float clampDt = std::clamp( PhotoMode::FrameSeconds( Engine::GAPI->GetFrameTimeSec() ), 0.0f, 0.1f );
     const float clampEase = 1.0f - std::exp( -clampDt / kClampEaseSeconds );
     const bool farFieldActive = static_cast<D3D11GraphicsEngine*>( Engine::GraphicsEngine )->IsFarFieldActive();
 

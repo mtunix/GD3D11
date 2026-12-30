@@ -78,6 +78,7 @@ using Microsoft::WRL::ComPtr;
 #include "../CompiledLightmaps.h"
 #include "../WorldTessOverrides.h"
 #include "../SkeletalNodeAttachments.h"
+#include "../PhotoMode.h"
 #include <DirectXPackedVector.h>
 
 
@@ -1765,7 +1766,7 @@ void D3D12GraphicsEngine::BuildFrameLightBuffer() {
 	static gtl::flat_hash_map<uint64_t, ClampState> s_clampScale;
 	static UINT32 s_clampFrame = 0;
 	++s_clampFrame;
-	const float dt = std::clamp( Engine::GAPI->GetFrameTimeSec(), 0.0f, 0.1f );
+	const float dt = std::clamp( PhotoMode::FrameSeconds( Engine::GAPI->GetFrameTimeSec() ), 0.0f, 0.1f );
 	const float ease = 1.0f - std::exp( -dt / kClampEaseSeconds );   // framerate-independent exponential approach
 
 	// UnshadowedPointlightsBleed: no clamp at all, so a light shines at full range before its cube bakes

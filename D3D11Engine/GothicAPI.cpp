@@ -83,6 +83,7 @@
 #include "WaterWakes.h"
 #include "SnowTracks.h"
 #include "SkeletalNodeAttachments.h"
+#include "PhotoMode.h"
 
 #ifndef PUBLIC_RELEASE
 #define OPT_DBG_NOINLINE __declspec(noinline)
@@ -1204,6 +1205,10 @@ int GothicAPI::GetFramesPerSecond() {
 
 /** Returns wether the camera is indoor or not */
 bool GothicAPI::IsCameraIndoor() {
+    // Photo mode moves the camera without Gothic, which leaves its ground polygon behind
+    if ( PhotoMode::IsActive() && GetPortalCuller().IsActive() )
+        return GetPortalCuller().GetStats().EnclosedInSector != BspPortalCuller::SECTOR_OUTDOOR;
+
     zCVob* camVob = GetWorldCameraVob();
     if ( !camVob || !camVob->GetGroundPoly() )
         return false;
@@ -1329,7 +1334,7 @@ float GothicAPI::GetFrameTimeSec() {
 }
 
 /** Disables the input from gothic */
-void GothicAPI::SetEnableGothicInput( bool value ) {
+void GothicAPI::SetEnableGothicInput( bool value, bool withVobs ) {
     zCInput* input = zCInput::GetInput();
 
     if ( !input )
@@ -1348,8 +1353,8 @@ void GothicAPI::SetEnableGothicInput( bool value ) {
             return; // Do nothing, we decremented the counter and it's still not 0
     }
 
-    if ( oCGame::GetPlayer() ) oCGame::GetPlayer()->SetSleeping( value ? 0 : 1 );
-    if ( oCGame::GetGame() && oCGame::GetGame()->_zCSession_camVob ) oCGame::GetGame()->_zCSession_camVob->SetSleeping( value ? 0 : 1 );
+    if ( withVobs && oCGame::GetPlayer() ) oCGame::GetPlayer()->SetSleeping( value ? 0 : 1 );
+    if ( withVobs && oCGame::GetGame() && oCGame::GetGame()->_zCSession_camVob ) oCGame::GetGame()->_zCSession_camVob->SetSleeping( value ? 0 : 1 );
 
     if ( !value ) {
         if ( disableCounter++ > 0 )
@@ -1449,6 +1454,7 @@ void GothicAPI::RemoveVegetationBox( GVegetationBox* box ) {
 
 /** Resets the object, like at level load */
 void GothicAPI::ResetWorld() {
+    PhotoMode::OnWorldUnload();
     ResetVobs();
     ResetVegetation();
     if ( Engine::GraphicsEngine ) Engine::GraphicsEngine->OnWorldMeshReset();
@@ -5062,12 +5068,21 @@ LRESULT GothicAPI::OnWindowMessage( HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         case VK_F11:
             if ( ( GetAsyncKeyState( VK_CONTROL ) & 0x8000 ) ) {
                 Engine::GraphicsEngine->OnUIEvent( BaseGraphicsEngine::EUIEvent::UI_ToggleAdvancedSettings );
+#if !defined(BUILD_SPACER) && !defined(BUILD_SPACER_NET)
+            } else if ( GetAsyncKeyState( VK_SHIFT ) & 0x8000 ) {
+                if ( !( lParam & 0x40000000 ) && !PhotoMode::Set( !PhotoMode::IsActive() ) && oCGame::GetGame() )   // not on key repeat
+                    PrintMessageTimed( INT2( 30, 30 ), "Photo mode can't start now" );
+#endif
             } else {
                 Engine::GraphicsEngine->OnUIEvent( BaseGraphicsEngine::EUIEvent::UI_OpenSettings );
             }
             break;
 
         case VK_ESCAPE:
+            if ( !Engine::ImGuiHandle->GetBlockGameInput() && PhotoMode::IsActive() ) {
+                if ( !( lParam & 0x40000000 ) ) PhotoMode::Set( false );   // not by the Esc that closed the settings
+                break;
+            }
             Engine::GraphicsEngine->OnUIEvent( BaseGraphicsEngine::EUIEvent::UI_ClosedSettings );
             break;
 

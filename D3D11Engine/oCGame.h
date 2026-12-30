@@ -9,6 +9,7 @@
 #include "zCBspTree.h"
 #include "GothicExternals.h"
 #include "LoadProfiler.h"
+#include "PhotoMode.h"
 
 class zCView;
 class _zCView;
@@ -76,6 +77,7 @@ public:
     }
 
     static bool GetHighlightInteractFocus() {
+        if ( PhotoMode::HidesUI() ) return false;
 #if defined(BUILD_GOTHIC_2_6_fix)
         return *reinterpret_cast<int*>(GothicMemoryLocations::oCGame::Var_InteractiveFocusEnabled) != 0;
 #elif defined(BUILD_GOTHIC_1_CLASSIC)
@@ -86,6 +88,7 @@ public:
     }
 
     static int GetHighlightMeleeFocus() {
+        if ( PhotoMode::HidesUI() ) return 0;
 #if defined(BUILD_GOTHIC_2_6_fix)
         return *reinterpret_cast<int*>(GothicMemoryLocations::oCGame::Var_HighlightMeleeFocus);
 #else

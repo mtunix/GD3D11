@@ -5,6 +5,7 @@
 #include "Engine.h"
 #include "GothicAPI.h"
 #include "UIRenderer2D.h"
+#include "PhotoMode.h"
 
 class zCRndD3D {
 public:
@@ -56,7 +57,7 @@ public:
             return;
         }
         auto lineRenderer = Engine::GraphicsEngine->GetLineRenderer();
-        if ( lineRenderer ) {
+        if ( lineRenderer && !PhotoMode::HidesUI() ) {
             lineRenderer->AddLineScreenSpace( LineVertex( XMFLOAT3( x1, y1, 1.f ), color.dword, 1.f ), LineVertex( XMFLOAT3( x2, y2, 1.f ), color.dword, 1.f ) );
         }
     }

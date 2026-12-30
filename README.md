@@ -59,6 +59,7 @@ The new renderer is able to utilize more of the current GPU generation's power. 
 
 * **F11** opens the settings menu. Options marked with `[*]` may need a restart of the game to take effect.
 * **CTRL+F11** opens the advanced settings.
+* **SHIFT+F11** starts the photo mode: the game stands still, the interface is hidden and the camera flies freely (W A S D, Q, E, mouse). ESC or SHIFT+F11 ends it.
 * **CTRL+Click** on `Save Settings` saves the settings for the current world only (`system\GD3D11\ZENResources\`). Once a world has its own settings, `Save Settings` keeps saving to them.
 * Tick `Classic Settings Window` in the `System` tab to switch back to the previous settings window.
 

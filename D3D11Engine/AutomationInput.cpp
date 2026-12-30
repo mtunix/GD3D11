@@ -1,4 +1,5 @@
 #include "AutomationInput.h"
+#include "PhotoMode.h"
 
 #include <shlwapi.h>
 #include <algorithm>
@@ -342,6 +343,14 @@ namespace AutomationInput {
                 // "matlayers reload": re-reads system\\GD3D11\\Materials\\*.json (layered materials) without a restart
                 if ( arg != "reload" ) return "ERR usage: matlayers reload";
                 return std::format( "OK {} files", MaterialLayers::Reload() );
+            }
+            if ( cmd == "photo" ) {
+                // "photo on|off", "photo RIGHT UP FORWARD [YAW PITCH]": photo mode, and its camera moved relative to itself
+                float v[5] = {};
+                if ( arg == "on" || arg == "off" ) return PhotoMode::Set( arg == "on" ) ? "OK" : "ERR photo mode can't start now";
+                if ( sscanf_s( arg.c_str(), "%f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4] ) < 3 ) return "ERR usage: photo on|off|RIGHT UP FORWARD [YAW PITCH]";
+                PhotoMode::Move( { v[0], v[1], v[2] }, v[3], v[4] );
+                return PhotoMode::IsActive() ? "OK" : "ERR photo mode is off";
             }
             if ( cmd == "weather" ) {
                 zCWorld* world = oCGame::GetGame() ? oCGame::GetGame()->_zCSession_world : nullptr;

@@ -7,6 +7,7 @@
 #include "D3D11PFX_FSR3.h"
 #include "D3D11PFX_TAA.h"
 #include "oCGame.h"
+#include "PhotoMode.h"
 
 namespace {
 
@@ -95,7 +96,7 @@ namespace {
                     outputRTV,
                     inputSize,
                     engine.GetBackbufferResolution(),
-                    Engine::GAPI->GetDeltaTime() * 1000.f,
+                    PhotoMode::FrameSeconds( Engine::GAPI->GetDeltaTime() ) * 1000.f,
                     jitter,
                     float2( static_cast<float>(inputSize.x), static_cast<float>(inputSize.y) ),
                     false,

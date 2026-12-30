@@ -83,6 +83,7 @@
 #include "StaticLightFarField.h"
 #include "CompiledLightmaps.h"
 #include "SkeletalNodeAttachments.h"
+#include "PhotoMode.h"
 
 #ifdef BUILD_SPACER
 #define IS_SPACER_BUILD true
@@ -6238,7 +6239,7 @@ bool D3D11GraphicsEngine::UpdateWaterSkyAverage( ID3D11ShaderResourceView* scene
     const INT2 res = GetResolution();
     struct { UINT Size[2]; float Blend; UINT Reset; } cb = {
         { static_cast<UINT>( res.x ), static_cast<UINT>( res.y ) },
-        1.0f - std::exp( -Engine::GAPI->GetDeltaTime() / kHistorySeconds ), 0u };
+        1.0f - std::exp( -PhotoMode::FrameSeconds( Engine::GAPI->GetDeltaTime() ) / kHistorySeconds ), 0u };
 
     cs->Apply();
     cs->UpdateBuffer( "WaterSkyAverageCB", &cb, sizeof( cb ) );

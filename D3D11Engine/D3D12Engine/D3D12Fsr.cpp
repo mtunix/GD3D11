@@ -18,6 +18,7 @@
 #include "../Engine.h"
 #include "../GothicAPI.h"
 #include "../zCCamera.h"
+#include "../PhotoMode.h"
 #include "../VulkanEngine/VulkanDevice.h"
 #include "../VulkanEngine/VulkanRhi.h"
 
@@ -767,7 +768,7 @@ void D3D12GraphicsEngine::RenderFsrUpscale() {
         const FfxApiFloatCoords2D jitter = { m_TaaJitterPixels.x, m_TaaJitterPixels.y };
         const FfxApiFloatCoords2D motionScale = { static_cast<float>( m_Resolution.x ), static_cast<float>( m_Resolution.y ) };
         // FFX validates frameTimeDelta in ms and rejects tiny values; D3D11 clamps to 1 ms.
-        const float frameTimeDelta = std::max( 1.0f, Engine::GAPI->GetDeltaTime() * 1000.0f );
+        const float frameTimeDelta = std::max( 1.0f, PhotoMode::FrameSeconds( Engine::GAPI->GetDeltaTime() ) * 1000.0f );
         // DEPTH_INVERTED | DEPTH_INFINITE: "near" is at infinity, "far" the real near plane (D3D11Upscaling).
         float fovA = 90.0f, fovB = 90.0f;
         zCCamera* cam = zCCamera::GetCamera();

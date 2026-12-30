@@ -1,4 +1,5 @@
 #include "BaseGraphicsEngine.h"
+#include "PhotoMode.h"
 #include "ImGuiShim.h"
 #include "GothicAPI.h"
 #include "zCView.h"
@@ -18,7 +19,10 @@ BaseGraphicsEngine::BaseGraphicsEngine() :
 
 BaseGraphicsEngine::~BaseGraphicsEngine() = default;
 
-void BaseGraphicsEngine::FlushUI2D() { m_UIRenderer2D->Flush(); }
+void BaseGraphicsEngine::FlushUI2D() {
+    if ( PhotoMode::HidesUI() ) m_UIRenderer2D->Discard();
+    else m_UIRenderer2D->Flush();
+}
 
 bool BaseGraphicsEngine::IsWorldDrawSkipped() const {
     return m_WorldImageReady && Engine::GAPI->IsSaveScreenOpen();
@@ -537,12 +541,12 @@ void BaseGraphicsEngine::KeepUICursorUsable() {
     // Our UI took Gothic's mouse away (SetEnableGothicInput) and needs the OS cursor. Alt+Tab, Gothic's
     // fullscreen focus handling (ShowCursor pairs, foreign input queues) or a mod can undo either.
     const ImGuiShim* imgui = Engine::ImGuiHandle;
-    if ( !imgui || !imgui->IsActive || AutomationInput::IsActive() ) return;
+    if ( !imgui || !( imgui->IsActive || PhotoMode::IsActive() ) || AutomationInput::IsActive() ) return;
     if ( GetForegroundWindow() != m_OutputWindow || IsIconic( m_OutputWindow ) ) return;
 
     static int s_Repairs = 0;
     auto logRepair = []( const char* what ) {
-        if ( ++s_Repairs <= 20 ) Logging::Wrn( "UI cursor: {} while the settings/script UI is open; restored.", what );
+        if ( ++s_Repairs <= 20 ) Logging::Wrn( "UI cursor: {} while the settings/script UI or photo mode is open; restored.", what );
     };
 
     // An enabled mouse makes Gothic re-acquire it every frame, and its exclusive mode hides the cursor.
@@ -554,6 +558,7 @@ void BaseGraphicsEngine::KeepUICursorUsable() {
         }
         logRepair( "Gothic's mouse was enabled again" );
     }
+    if ( !imgui->IsActive ) return;   // photo mode hides the cursor itself
 
     CURSORINFO ci = { sizeof( ci ) };
     if ( !GetCursorInfo( &ci ) || WindowFromPoint( ci.ptScreenPos ) != m_OutputWindow ) return;

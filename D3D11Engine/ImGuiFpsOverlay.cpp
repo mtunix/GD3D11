@@ -3,6 +3,7 @@
 #include "BaseGraphicsEngine.h"
 #include "Engine.h"
 #include "GothicGraphicsState.h"
+#include "PhotoMode.h"
 
 #include <imgui_internal.h>
 
@@ -110,7 +111,7 @@ namespace {
 }
 
 void ImGuiFpsOverlay::Render( GothicRendererSettings& s, bool editable ) {
-    if ( s.FpsDisplay == Settings::FPS_DISPLAY_OFF ) {
+    if ( s.FpsDisplay == Settings::FPS_DISPLAY_OFF || PhotoMode::HidesUI() ) {
         if ( g_Times.Count ) g_Times.Reset();
         return;
     }

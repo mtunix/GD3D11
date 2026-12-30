@@ -10,6 +10,7 @@
 #include "ConstantBufferStructs.h"
 #include "GothicAPI.h"
 #include "FogZones.h"
+#include "PhotoMode.h"
 #include "TexturePool.h"
 
 const int LUM_SIZE = 512;
@@ -198,7 +199,7 @@ RenderToTextureBuffer* D3D11PFX_HDR::CalcLuminance( ID3D11ShaderResourceView* sc
 	aps->Apply();
 
 	LumAdaptConstantBuffer lcb;
-	lcb.LC_DeltaTime = Engine::GAPI->GetDeltaTime();
+	lcb.LC_DeltaTime = PhotoMode::FrameSeconds( Engine::GAPI->GetDeltaTime() );
 	aps->UpdateBuffer("LumConvertCB", &lcb, sizeof(lcb));
 
 	// Bind luminances

@@ -39,6 +39,7 @@
 #include "../ShoreField.h"
 #include "../D3D7/MyDirectDrawSurface7.h"
 #include "D3D12RayTracing.h"
+#include "../PhotoMode.h"
 
 #include <fstream>
 #include <filesystem>
@@ -240,7 +241,7 @@ bool D3D12GraphicsEngine::UpdateWaterSkyAverage( UINT sceneSrvSlot, UINT depthSr
     WaterSkyAverageConsts c = {};
     c.Size[0] = static_cast<UINT>( m_Resolution.x );
     c.Size[1] = static_cast<UINT>( m_Resolution.y );
-    c.Blend = 1.0f - std::exp( -Engine::GAPI->GetDeltaTime() / kWaterSkyAverageSeconds );
+    c.Blend = 1.0f - std::exp( -PhotoMode::FrameSeconds( Engine::GAPI->GetDeltaTime() ) / kWaterSkyAverageSeconds );
     c.Reset = m_WaterSkyAverageHistoryValid ? 0u : 1u;
     c.SceneIndex = sceneSrvSlot;
     c.DepthIndex = depthSrvSlot;

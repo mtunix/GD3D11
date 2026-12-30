@@ -139,41 +139,7 @@ float ComputeVolumetricFog( float3 cameraToWorldPos, float3 posOriginal )
     return exp( -HF_GlobalDensity * w * fogInt );
 }
 
-// How open to the sky the viewer's surroundings are, from the rain/sky occlusion map in ShadowCB (the map
-// PBRLighting.hlsl's SampleSkyVisibility reads; no comparison sampler here, so the compare is done by hand).
-// 1 = open sky or no map, 0 = roofed. The camera and a ring around it, soft-compared, so walking through a
-// doorway fades over a few metres rather than flipping the frame.
-float FogOpenAt( Texture2D occMap, float2 texel, float3 p, float zPerWorld )
-{
-    float4 clip = mul( float4( p, 1.0 ), RainViewProj );
-    float2 uv = clip.xy * float2( 0.5, -0.5 ) + 0.5;
-    if ( any( uv < 0.0 ) || any( uv > 1.0 ) || clip.z < 0.0 || clip.z > 1.0 ) return 1.0;
-    // normal-Z occluder depth: open where the point lies at or in front of the nearest caster. Bilinear PCF by hand.
-    float4 occ = occMap.GatherRed( SS_PointClamp, uv );   // (-,+) (+,+) (+,-) (-,-) texel order
-    float4 open = step( clip.z - 30.0 * zPerWorld, occ );
-    float2 f = frac( uv / texel - 0.5 );
-    return lerp( lerp( open.w, open.z, f.x ), lerp( open.x, open.y, f.x ), f.y );
-}
-
-float FogViewerSkyVisibility( float3 cameraPos )
-{
-    [branch]
-    if ( RainShadowIndex == 0xFFFFFFFFu ) return 1.0;
-    Texture2D occMap = GD_HEAP( RainShadowIndex );
-    float w, h;
-    occMap.GetDimensions( w, h );
-    const float2 texel = float2( 1.0 / w, 1.0 / h );
-    const float zPerWorld = length( float3( RainViewProj._13, RainViewProj._23, RainViewProj._33 ) );
-
-    float open = FogOpenAt( occMap, texel, cameraPos, zPerWorld );
-    [unroll]
-    for ( uint d = 0; d < 8; ++d )
-    {
-        float a = d * ( 3.14159265 / 4.0 );
-        open += FogOpenAt( occMap, texel, cameraPos + float3( cos( a ), 0.0, sin( a ) ) * 300.0, zPerWorld );
-    }
-    return open / 9.0;
-}
+#include "include/ViewerSkyVisibility.hlsl"
 
 // Frame-uniform: read the value PSViewerSkyVis wrote this frame, else evaluate it here.
 float ViewerSkyVisibility()

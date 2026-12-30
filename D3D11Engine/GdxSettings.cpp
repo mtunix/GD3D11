@@ -279,6 +279,10 @@ void Registry::RegisterAll( Registry& r ) {
         rs.DebugSettings.ShadowCascades.Bias = D3D11ShadowMap::lambdaBiasTable[rs.NumShadowCascades].bias;
     } );
     GDX_FLOAT( GammaValue );
+    GDX_FLOAT( ColorWarmth ).Range( -1.0f, 1.0f );
+    GDX_FLOAT( ColorSaturation ).Range( 0.0f, 2.0f );
+    GDX_FLOAT( ColorContrast ).Range( -1.0f, 1.0f );
+    GDX_FLOAT( VignetteStrength ).Range( 0.0f, 1.0f );
     GDX_FLOAT( BrightnessValue );
     GDX_INT( ShadowMapSize ).Range( 512, 8192 ).ReloadD3D11( LS ).ShadowPresetValue()
         .OnWrite( []( GothicRendererState& s ) { s.RendererSettings.ShadowMapSize = SnapPow2( s.RendererSettings.ShadowMapSize ); } );

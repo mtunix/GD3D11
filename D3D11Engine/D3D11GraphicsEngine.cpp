@@ -9027,6 +9027,8 @@ void D3D11GraphicsEngine::ResolveWorldImage( bool adaptLuminance ) {
         TracyD3D11ZoneCGX( "D3D11GraphicsEngine::Render HDR" );
         auto _ = RecordGraphicsEvent( GE_NAME( "Render HDR" ) );
         PfxRenderer->RenderHDR( ldrTarget->GetRenderTargetView().Get(), scene->GetShaderResView().Get(), GetBackbufferResolution(), adaptLuminance );
+    } else if ( settings.HasColorLook() ) {
+        PfxRenderer->RenderColorLook( scene->GetShaderResView(), ldrTarget->GetRenderTargetView(), GetBackbufferResolution() );
     } else {
         // Opaque copy like RenderHDR: the sharpen temp is never cleared, so a leaked blend state smears frames.
         SetDefaultStates();
@@ -9086,6 +9088,12 @@ void D3D11GraphicsEngine::GetBackbufferData( bool thumbnail, byte** data, INT2& 
         tonemapped = PfxRenderer->GetBackbufferTempBuffer();
         if ( tonemapped ) {
             PfxRenderer->RenderHDR( tonemapped->GetRenderTargetView().Get(), scene->GetShaderResView().Get(), GetBackbufferResolution(), false );
+            scene = tonemapped.get();
+        }
+    } else if ( rs.RendererSettings.HasColorLook() ) {
+        tonemapped = PfxRenderer->GetBackbufferTempBuffer();
+        if ( tonemapped ) {
+            PfxRenderer->RenderColorLook( scene->GetShaderResView(), tonemapped->GetRenderTargetView(), GetBackbufferResolution() );
             scene = tonemapped.get();
         }
     }

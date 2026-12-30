@@ -51,6 +51,8 @@ public:
 
     /** Renders the HDR-Effect (tonemaps the HDR scene SRV into the LDR output RTV) */
     XRESULT RenderHDR(ID3D11RenderTargetView* output, ID3D11ShaderResourceView* backbuffer, INT2 resolution, bool adaptLuminance = true);
+    /** Copies a display-ready scene with the player's color look, where RenderHDR isn't used */
+    XRESULT RenderColorLook(const Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& scene, const Microsoft::WRL::ComPtr<ID3D11RenderTargetView>& output, INT2 resolution);
 
     /** Renders the SMAA-Effect */
     XRESULT RenderSMAA(ID3D11ShaderResourceView* backbuffer, ID3D11RenderTargetView* output = nullptr);

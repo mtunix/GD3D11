@@ -103,6 +103,17 @@ XRESULT D3D11PfxRenderer::RenderHDR( ID3D11RenderTargetView* output, ID3D11Shade
     return FX_HDR->Render( output, backbuffer, resolution, adaptLuminance );
 }
 
+XRESULT D3D11PfxRenderer::RenderColorLook( const Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>& scene, const Microsoft::WRL::ComPtr<ID3D11RenderTargetView>& output, INT2 resolution ) {
+    auto* engine = reinterpret_cast<D3D11GraphicsEngine*>( Engine::GraphicsEngine );
+    engine->SetDefaultStates();
+    engine->UpdateRenderStates();
+    auto ps = engine->GetShaderManager().GetPShader( PShaderID::PS_PFX_ColorLook );
+    ps->Apply();
+    const XMFLOAT4 look = Engine::GAPI->GetRendererState().RendererSettings.GetColorLook();
+    ps->UpdateBuffer( "ColorLookConstantBuffer", &look, sizeof( look ) );
+    return CopyTextureToRTV( scene, output, resolution, true );
+}
+
 /** Renders the SMAA-Effect */
 XRESULT D3D11PfxRenderer::RenderSMAA(ID3D11ShaderResourceView* backbuffer, ID3D11RenderTargetView* output) {
     return FX_SMAA->RenderPostFX( backbuffer, output ) ? XR_SUCCESS : XR_FAILED;

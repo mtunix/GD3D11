@@ -334,15 +334,26 @@ void RenderDisplayTab( ImGuiShim& shim, GothicRendererSettings& settings ) {
     SliderFloatRow( "Brightness", "##Brightness", &settings.BrightnessValue, 0.10f, 3.0f );
     SliderFloatRow( "Contrast", "##Contrast", &settings.GammaValue, 0.20f, 2.0f );
 
+    float detectedMax = 0.0f, detectedMin = 0.0f, detectedMaxFullFrame = 0.0f;
+    const bool hdrActive = Engine::GraphicsEngine
+        && Engine::GraphicsEngine->GetHdrOutputInfo( detectedMax, detectedMin, detectedMaxFullFrame );
+
+    ImGui::SeparatorText( "Color Look" );
+    SliderFloatRow( "Warmth", "##ColorWarmth", &settings.ColorWarmth, -1.0f, 1.0f, "%.2f",
+        "Colder or warmer light in the world. These four leave menus and texts alone." );
+    SliderFloatRow( "Saturation", "##ColorSaturation", &settings.ColorSaturation, 0.0f, 2.0f, "%.2f", "0 = black and white, 1 = unchanged." );
+    ImGui::BeginDisabled( hdrActive );
+    SliderFloatRow( "Color Contrast", "##ColorContrast", &settings.ColorContrast, -1.0f, 1.0f, "%.2f",
+        "Darker shadows and brighter lights, or a flatter picture below 0. Black and white stay where they are.\n"
+        "Not used with HDR Monitor Output." );
+    ImGui::EndDisabled();
+    SliderFloatRow( "Vignette", "##VignetteStrength", &settings.VignetteStrength, 0.0f, 1.0f, "%.2f", "Darkens the corners." );
+
     ImGui::SeparatorText( "HDR Display Output" );
 
     CheckRow( "HDR Monitor Output [*]", &settings.HDR_Monitor,
         "Real HDR scanout. Needs the Direct3D 12 backend and an HDR-enabled display.\n"
         "The swapchain colour space is decided at startup, so this takes effect after a restart." );
-
-    float detectedMax = 0.0f, detectedMin = 0.0f, detectedMaxFullFrame = 0.0f;
-    const bool hdrActive = Engine::GraphicsEngine
-        && Engine::GraphicsEngine->GetHdrOutputInfo( detectedMax, detectedMin, detectedMaxFullFrame );
 
     if ( hdrActive ) {
         ImGui::Text( "Active. Monitor reports %.0f nits peak (%.0f full-frame, %.4f black).",

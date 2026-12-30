@@ -74,6 +74,7 @@ XRESULT D3D11PFX_HDR::Render( ID3D11RenderTargetView* output, ID3D11ShaderResour
     hcb.HDR_MiddleGray = Engine::GAPI->GetRendererState().RendererSettings.HDRMiddleGray;
     hcb.HDR_Threshold = Engine::GAPI->GetRendererState().RendererSettings.BloomThreshold;
     hcb.HDR_BloomStrength = Engine::GAPI->GetRendererState().RendererSettings.BloomStrength;
+    hcb.HDR_ColorLook = Engine::GAPI->GetRendererState().RendererSettings.GetColorLook();
     hps->UpdateBuffer("HDR_Settings", &hcb, sizeof(hcb));
 
     FxRenderer->CopyTextureToRTV( backbuffer, output, resolution, true );

@@ -7075,6 +7075,10 @@ XRESULT GothicAPI::SaveMenuSettings( const std::string& file ) {
     WritePrivateProfileStringA( "Display", "ForceFOV", to_string_locale_independent( s.ForceFOV ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "FOVHoriz", to_string_locale_independent( static_cast<int>(s.FOVHoriz) ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "FOVVert", to_string_locale_independent( static_cast<int>(s.FOVVert) ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "Display", "ColorWarmth", float_to_string( s.ColorWarmth, 2 ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "Display", "ColorSaturation", float_to_string( s.ColorSaturation, 2 ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "Display", "ColorContrast", float_to_string( s.ColorContrast, 2 ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "Display", "VignetteStrength", float_to_string( s.VignetteStrength, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "Gamma", to_string_locale_independent( s.GammaValue ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "Brightness", to_string_locale_independent( s.BrightnessValue ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "DisplayFlip", to_string_locale_independent( s.DisplayFlip ? TRUE : FALSE ).c_str(), ini.c_str() );
@@ -7471,6 +7475,10 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
         s.ForceFOV = GetPrivateProfileBoolA( "Display", "ForceFOV", ds.ForceFOV, ini );
         s.FOVHoriz = GetPrivateProfileIntA( "Display", "FOVHoriz", 90, ini.c_str() );
         s.FOVVert = GetPrivateProfileIntA( "Display", "FOVVert", 90, ini.c_str() );
+        s.ColorWarmth = std::clamp( GetPrivateProfileFloatA( "Display", "ColorWarmth", ds.ColorWarmth, ini ), -1.0f, 1.0f );
+        s.ColorSaturation = std::clamp( GetPrivateProfileFloatA( "Display", "ColorSaturation", ds.ColorSaturation, ini ), 0.0f, 2.0f );
+        s.ColorContrast = std::clamp( GetPrivateProfileFloatA( "Display", "ColorContrast", ds.ColorContrast, ini ), -1.0f, 1.0f );
+        s.VignetteStrength = std::clamp( GetPrivateProfileFloatA( "Display", "VignetteStrength", ds.VignetteStrength, ini ), 0.0f, 1.0f );
         s.GammaValue = GetPrivateProfileFloatA( "Display", "Gamma", 1.0f, ini );
         s.BrightnessValue = GetPrivateProfileFloatA( "Display", "Brightness", 1.0f, ini );
         s.DisplayFlip = GetPrivateProfileBoolA( "Display", "DisplayFlip", ds.DisplayFlip, ini );

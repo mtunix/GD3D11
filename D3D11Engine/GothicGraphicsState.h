@@ -980,6 +980,10 @@ struct GothicRendererSettings {
 
         BrightnessValue = 1.0f;
         GammaValue = 1.0f;
+        ColorWarmth = 0.0f;
+        ColorSaturation = 1.0f;
+        ColorContrast = 0.0f;
+        VignetteStrength = 0.0f;
 
         EnableOcclusionCulling = false;
         EnablePortalCulling = true;
@@ -1558,6 +1562,13 @@ struct GothicRendererSettings {
     int NumShadowCascades;
     float GammaValue;
     float BrightnessValue;
+    // Color look of the 3D scene, not the UI (Shaders/include/ColorLook.hlsl)
+    float ColorWarmth;        // -1 cold .. 1 warm
+    float ColorSaturation;    // 0 grey .. 2
+    float ColorContrast;      // -1 flat .. 1 strong
+    float VignetteStrength;   // 0..1, darker corners
+    XMFLOAT4 GetColorLook() const { return XMFLOAT4( ColorWarmth, ColorSaturation, ColorContrast, VignetteStrength ); }
+    bool HasColorLook() const { return ColorWarmth != 0.0f || ColorSaturation != 1.0f || ColorContrast != 0.0f || VignetteStrength != 0.0f; }
     int ShadowMapSize;
     int textureMaxSize;
     // Max anisotropy of the material texture sampler: 1 (plain trilinear), 2, 4, 8 or 16.

@@ -14,6 +14,7 @@ cbuffer HDR_Settings : register(b0)
 	float HDR_AutoExposureDarkCap;
 	float HDR_SubCamera;
 	float2 HDR_Pad;
+	float4 HDR_ColorLook;   // include/ColorLook.hlsl: warmth, saturation, contrast, vignette
 };
 
 #include "include/AutoExposure.h"

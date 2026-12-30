@@ -257,6 +257,7 @@ struct HDRSettingsConstantBuffer {
     float HDR_AutoExposureDarkCap;   // Shaders/include/AutoExposure.h
     float HDR_SubCamera;             // light the _SUB fog zones leave at the camera
     float HDR_Pad[2];
+    XMFLOAT4 HDR_ColorLook;          // GothicRendererSettings::GetColorLook
 };
 
 struct ViewportInfoConstantBuffer {

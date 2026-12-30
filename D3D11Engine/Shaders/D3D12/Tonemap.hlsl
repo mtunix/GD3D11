@@ -15,8 +15,10 @@ cbuffer TonemapCB : register(b0)
     float BloomIntensity; uint BloomIndex;
     // include/AutoExposure.h: dark-scene boost limit and the _SUB fog zone light at the camera
     float AutoExposureDarkCap; float SubCamera; uint _pad;
+    float4 ColorLook;   // include/ColorLook.hlsl: warmth, saturation, contrast, vignette
 };
 #include "../include/AutoExposure.h"
+#include "../include/ColorLook.hlsl"
 Texture2D    SceneHDR : register(t0);
 SamplerState smp      : register(s0);
 // Dynamic exposure (CS_LumReduce/CS_LumAdapt): [0] = this frame's temporally-adapted average scene luminance.
@@ -226,8 +228,13 @@ float4 PSTonemap( VS_OUT i ) : SV_TARGET
     }
     float3 hdr = scene * exposureFactor;
 
+    const bool look = any( ColorLook != float4( 0.0, 1.0, 0.0, 0.0 ) );
     [branch] if ( HdrOutput != 0 )
-        return float4( LinearToSrgbExtended( ToneMapHDRDisplay( hdr, DisplayHeadroom ) ), 1.0 );
+    {
+        float3 shown = ToneMapHDRDisplay( hdr, DisplayHeadroom );
+        [branch] if ( look ) shown = min( ColorLookLinear( shown, i.uv, ColorLook ), DisplayHeadroom );
+        return float4( LinearToSrgbExtended( shown ), 1.0 );
+    }
 
     float3 mapped;
     if ( ToneMapMode == 100 )    mapped = ToneMapHDRDisplay( hdr, 1.0 );   // kToneMapCompiledLight: unchanged up to the highlights
@@ -239,7 +246,9 @@ float4 PSTonemap( VS_OUT i ) : SV_TARGET
     else if ( ToneMapMode == 5 ) mapped = ToneMap_ACESFitted( hdr );
     else                         mapped = ToneMap_AgX( hdr );
 
+    [branch] if ( look ) mapped = ColorLookLinear( saturate( mapped ), i.uv, ColorLook );
     float3 ldr = LinearToSrgb( saturate( mapped ) );
+    [branch] if ( look ) ldr = ColorLookContrast( ldr, ColorLook );
     // Screenshot path only (see the cbuffer note) — same order as D3D11's PS_PFX_GammaCorrectInv.
     [branch] if ( abs( Brightness - 1.0 ) > 0.01 || abs( Gamma - 1.0 ) > 0.01 )
         ldr = saturate( pow( saturate( ldr * Brightness ), Gamma ) );

@@ -3,6 +3,7 @@
 //--------------------------------------------------------------------------------------
 
 #include <hdr.h>
+#include <include/ColorLook.hlsl>
 
 //--------------------------------------------------------------------------------------
 // Textures and Samplers
@@ -54,5 +55,10 @@ float4 PSMain(PS_INPUT Input) : SV_TARGET
 
 	//return float4(sample.rgb, 1);
 	//return float4(TX_Lum.SampleLevel(SS_Linear, float2(0.5f, 0.5f), 10).rrr,1);
-    return float4(pow(toneMapped * (1 - bloom) + bloom, 2.2f), 1);
+    float3 color = toneMapped * (1 - bloom) + bloom;
+    color = pow(max(color, 0), 2.2f);
+    // The target is plain UNORM, so this is what the display shows
+    [branch] if (any(HDR_ColorLook != float4(0, 1, 0, 0)))
+        color = ColorLookDisplay(color, Input.vTexcoord, HDR_ColorLook);
+    return float4(color, 1);
 }

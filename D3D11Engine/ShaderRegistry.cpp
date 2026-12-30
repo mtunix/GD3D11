@@ -482,6 +482,8 @@ void ShaderRegistry::Build() {
 
     Shaders.push_back( ShaderInfo::make<PShaderID::PS_PFX_BloomComposite>( "PS_PFX_BloomComposite.hlsl" ) );
 
+    Shaders.push_back( ShaderInfo::make<PShaderID::PS_PFX_ColorLook>( "PS_PFX_ColorLook.hlsl" ) );
+
     // TAA Shader
     Shaders.push_back( ShaderInfo::make<PShaderID::PS_PFX_TAA>( "PS_PFX_TAA.hlsl" )  );
 

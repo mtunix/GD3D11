@@ -2134,7 +2134,7 @@ void D3D12GraphicsEngine::ResolveSceneToBackBuffer() {
 	// applyDisplayCorrection=false: brightness/contrast are applied later, in Present, so they cover the UI too.
 	const TonemapRootConstants tonemapConsts = MakeTonemapConstants( m_HdrOutputActive, false );
 	// Count MUST match the AddConstants( 0, ... ) in D3D12PipelineState::CreateTonemap.
-	static_assert( kTonemapRootConstantCount == 16, "Tonemap root constant count changed - update CreateTonemap" );
+	static_assert( kTonemapRootConstantCount == 20, "Tonemap root constant count changed - update CreateTonemap" );
 	m_CmdList->SetGraphicsRoot32BitConstants( 1, kTonemapRootConstantCount, &tonemapConsts, 0 );
 	m_CmdList->SetGraphicsRootShaderResourceView( 2, m_LumAdaptedBuffer->GetGPUVirtualAddress() );
 	m_CmdList->IASetPrimitiveTopology( D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST );
@@ -2171,6 +2171,8 @@ D3D12GraphicsEngine::TonemapRootConstants D3D12GraphicsEngine::MakeTonemapConsta
 		c.AutoExposureStrength = 0.0f;
 	}
 	c.HdrOutput = hdrOutput ? 1u : 0u;
+	c.ColorLook = s.GetColorLook();
+	if ( m_HdrOutputActive ) c.ColorLook.z = 0.0f;   // so screenshots match the screen, which has no contrast curve
 	// Headroom expressed in paper-white units: how many times brighter than diffuse white the panel can go.
 	// GetHdrPaperWhiteNits keeps this >= 1.25 by construction.
 	c.DisplayHeadroom = hdrOutput ? ( GetHdrMaxBrightnessNits() / GetHdrPaperWhiteNits() ) : 0.0f;

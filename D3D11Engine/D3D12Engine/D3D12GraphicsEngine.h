@@ -452,7 +452,7 @@ private:
     // --- Real HDR display output (ST.2084 scanout) ---------------------------------------------------------
     // Decided once at Init from RendererSettings.HDR_Monitor + what DXGI reports about the adapter's outputs;
     // fixed for the process lifetime, because the display-buffer format is baked into every display-space PSO.
-    // Tonemap.hlsl's b0 (8 root constants). HdrOutput switches the PS off the SDR operators and onto the
+    // Tonemap.hlsl's b0. HdrOutput switches the PS off the SDR operators and onto the
     // display-referred highlight roll-off; DisplayHeadroom is the panel's peak in paper-white units.
     struct TonemapRootConstants {
         float Exposure; float LumWhite; UINT ToneMapMode; UINT HdrOutput;
@@ -466,6 +466,7 @@ private:
         float BloomIntensity; UINT BloomIndex;
         // Shaders/include/AutoExposure.h: dark-scene boost limit, _SUB fog zone light at the camera
         float AutoExposureDarkCap; float SubCamera; UINT _pad;
+        XMFLOAT4 ColorLook;   // GothicRendererSettings::GetColorLook
     };
     static constexpr UINT kTonemapRootConstantCount = sizeof( TonemapRootConstants ) / sizeof( UINT );
     TonemapRootConstants MakeTonemapConstants( bool hdrOutput, bool applyDisplayCorrection ) const;

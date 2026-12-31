@@ -46,6 +46,7 @@ SaveWriteBuffer=0
 | `FloorCeilSSE` | G2, G1 | The exe's `floor()`/`ceil()` on SSE2 instead of two x87 rounding-mode switches per call: ~137 ns -> ~5 ns, bit-exact (particles, light animation, model animation). `-GFLOORVERIFY` compares every call. |
 | `UnpackQuatSSE` | G2, G1 | Off by default. Animation: packed bone rotations decoded on SSE2 (1: bit-exact, 2/fast: rsqrt, <=2e-7 error). Measured gain ~1.4 ns per call, too small to matter. `-GUNPACKQUATVERIFY` compares every call. |
 | `WaypointLookup` | G2, G1 | `zCWayNet::GetWaypoint` from a hash index (gtl flat map, CIStringID key) instead of a binary search over a linked list: ~21 us -> ~0.3 us per call, exact (rebuilt after every waynet change, engine code if the list is not strictly sorted). `-GWAYPOINTVERIFY` compares every call. |
+| `NearestWaypoint` | G2, G1 | `zCWayNet::GetNearestWaypoint` (script `AI_AlignToWP`, routes, spawns) searches flat position arrays with SSE instead of walking the waypoint list; the engine's own code picks among the closest, so the result is the same (only a plugin that moves a waypoint without the engine's functions is noticed up to ~90 calls later): ~35 us -> ~2 us per call with 2800 waypoints. `-GNEARESTWPVERIFY` compares every call. |
 | `VobNameLookup` | G2, G1 | `oCWorld::SearchVobByName` misses answered from a hash index instead of walking all vobs: ~100-180 us -> ~1 us per call, exact (inserted/removed/renamed vobs walk until the next rebuild). `-GVOBNAMEVERIFY` compares every call. |
 | `RayCacheRemove` | G2, G1 | Ray caches of collision objects leave their global list by a hash index instead of a walk over the whole list for each. `-GRAYCACHEVERIFY` compares with the walk. |
 | `AniNameLookup` | G2, G1 | `zCModelPrototype::SearchAniIndex` tries the position the name had last time and proves it against the sorted array before using it. `-GANINAMEVERIFY` compares with the engine's search. |
@@ -83,6 +84,7 @@ the crash dump writer and the stack-reserve trim.
   changed any of them, the whole fix is skipped and logged instead of patching over foreign code.
 - Every hook knows its target's original first bytes. If another hook already jumps from there, GDX_Fixes
   chains onto it with a warning; any other difference skips the fix.
+  `MeshRaySSE` and `NearestWaypoint` skip even then, because they would bypass the other hook or feed it a short list.
 - `tools/gdx_fixes_verify.py` checks every address and original byte against game exes on disk.
 - `tools/vdfs_stress/run.py` runs `VdfReadAhead` on a game's real `Vdfs32g.dll` without the game: random calls compared
   with the plain DLL, several threads on the same archives, speed against one global lock. Run it for a new vdfs32g.

@@ -75,6 +75,7 @@ copy /y "$(OutDir)$(TargetName).pdb" "$(G1_SYSTEM_PATH)\$(TargetName).pdb"
     <ClInclude Include="Fixes.h" />
     <ClInclude Include="Fixes\NameLookup.h" />
     <ClInclude Include="Fixes\ResourceManager.h" />
+    <ClInclude Include="Fixes\WaynetChanges.h" />
     <ClInclude Include="GdxCore.h" />
     <ClInclude Include="GdxFixes.h" />
     <ClInclude Include="pch.h" />
@@ -111,6 +112,8 @@ copy /y "$(OutDir)$(TargetName).pdb" "$(G1_SYSTEM_PATH)\$(TargetName).pdb"
     <ClCompile Include="Fixes\UnpackQuatSSE.cpp" />
     <ClCompile Include="Fixes\NameLookup.cpp" />
     <ClCompile Include="Fixes\WaypointLookup.cpp" />
+    <ClCompile Include="Fixes\NearestWaypoint.cpp" />
+    <ClCompile Include="Fixes\WaynetChanges.cpp" />
     <ClCompile Include="Fixes\VobNameLookup.cpp" />
     <ClCompile Include="Fixes\RayCacheRemove.cpp" />
     <ClCompile Include="Fixes\AniNameLookup.cpp" />

@@ -36,6 +36,7 @@ namespace {
         &Fixes::FloorCeilSSE,
         &Fixes::UnpackQuatSSE,
         &Fixes::WaypointLookup,
+        &Fixes::NearestWaypoint,
         &Fixes::VobNameLookup,
         &Fixes::RayCacheRemove,
         &Fixes::AniNameLookup,

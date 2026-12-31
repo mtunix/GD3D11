@@ -570,6 +570,13 @@ bool D3D12ShadowMap::CreateSkeletalArgRings() {
 }
 
 
+UINT D3D12ShadowMap::LazyInterval( UINT cascade ) const {
+	if ( cascade < kSkeletalShadowCascades || cascade >= m_NumCascades
+		|| !Engine::GAPI->GetRendererState().RendererSettings.DebugSettings.ShadowCascades.LazyCascadeUpdate ) return 1;
+	return cascade == m_NumCascades - 1 ? kLazyLastCascadeInterval : kLazyMiddleCascadeInterval;
+}
+
+
 bool D3D12ShadowMap::UpdateFarCascadeFade() {
 	constexpr float kIndoorDelay = 0.5f;    // seconds indoors before anything changes, so a doorway does not flip it
 	constexpr float kFadeSeconds = 0.4f;
@@ -680,6 +687,7 @@ void D3D12ShadowMap::ComputeCascadeMatrices() {
 	if ( !m_SunDirInitialized || XMVectorGetX( XMVector3Dot( XMLoadFloat3( &m_SmoothedSunDir ), rawToSun ) ) < 0.9995f ) {
 		toSun = rawToSun;
 		m_SunDirInitialized = true;
+		InvalidateCascades();   // drawn along the old direction
 	} else if ( shadowDirSettings.SmoothShadowCameraUpdate ) {
 		const float frequency = std::max( 1.0f, shadowDirSettings.SmoothShadowFrequency );
 		const float blendFactor = std::clamp( frequency / 10000.0f, 0.001f, 0.5f );
@@ -753,17 +761,18 @@ void D3D12ShadowMap::ComputeCascadeMatrices() {
 	const float lightDotUp = std::max( fabsf( XMVectorGetX( XMVector3Dot( lightDir, worldUp ) ) ), 0.05f );
 	const float dynamicPullback = std::clamp( 4000.0f / lightDotUp, 2000.0f, 15000.0f );
 
-	// Which cascades may stay frozen this frame (see kLazyLastCascadeInterval); the loop below decides. A frozen one
-	// keeps its matrices as well as its depth.
+	// Which cascades may stay frozen this frame (see LazyInterval); the loop below decides. A frozen one keeps its
+	// matrices as well as its depth.
 	++m_LazyFrameCounter;
-	const bool lazyUpdate = shadowDirSettings.DebugSettings.ShadowCascades.LazyCascadeUpdate && m_CascadeMatricesValid;
 	bool mayFreeze[kShadowCascades] = {};
 	for ( UINT c = 0; c < kShadowCascades; ++c ) {
 		m_ShouldUpdateCascade[c] = true;
 		// A cascade skipped last frame holds stale depth, so it may not be frozen
-		mayFreeze[c] = lazyUpdate && c >= kSkeletalShadowCascades && c == lastCascade && !m_CascadeSkipped[c]
-			&& ( m_LazyFrameCounter % kLazyLastCascadeInterval ) != 0
-			&& m_CascadeCasterMotion[c] * kLazyLastCascadeInterval <= kLazyMaxStepTexels * m_CascadeTexelWorld[c];
+		const UINT interval = LazyInterval( c );
+		const UINT dueFrame = c == lastCascade ? 0 : 1;   // the last cascade on even frames, a middle one on odd ones
+		mayFreeze[c] = m_CascadeMatricesValid && interval > 1 && !m_CascadeSkipped[c]
+			&& m_LazyFrameCounter % interval != dueFrame
+			&& m_CascadeCasterMotion[c] * interval <= kLazyMaxStepTexels * m_CascadeTexelWorld[c];
 	}
 	m_CascadeMatricesValid = true;
 
@@ -913,7 +922,7 @@ void D3D12ShadowMap::ComputeCascadeMatrices() {
 		XMStoreFloat4x4( &m_CascadeCullViewProj[c], XMMatrixTranspose( XMMatrixMultiply( lightView, cullProj ) ) );
 
 		// Only the camera's own pixels sample the cascades. One that may stay frozen is drawn for a wider view.
-		const bool lazy = shadowDirSettings.DebugSettings.ShadowCascades.LazyCascadeUpdate && c == lastCascade && c >= kSkeletalShadowCascades;
+		const bool lazy = LazyInterval( c ) > 1;
 		m_ReceiverEdges[c] = ComputeReceiverEdges( XMMatrixMultiply( lightView, proj ), lazy ? wideView : view,
 			( lazy ? 4.0f : 1.0f ) * kReceiverMarginTexels * 2.0f / static_cast<float>( m_MapSize ) );
 		XMStoreFloat4( &m_CascadeSphere[c], XMVectorSetW( frustumCenter, radius ) );
@@ -1194,8 +1203,7 @@ if ( !m_E->m_FrameOpen || !m_Map || !m_CasterWorldPSO || !m_DsvHeap || !m_E->m_P
 		// Nothing casts; each cascade still gets its slice cleared at record time - to far (= unshadowed) with the
 		// sun down, or to near (= fully shadowed) for an enclosed view, see m_SunOccluded / RecordCascade. No cull
 		// jobs are launched, so FinishPrepare has nothing to wait for and skips Phase C outright.
-		// The lazy gate is overridden here: a frozen cascade skips RecordCascade entirely, so at dusk it
-		// would go on shadowing with its daytime depth for two more frames. Clearing is cheap.
+		// Every slice, also one that would stay frozen: it would go on shadowing with its daytime depth.
 		for ( UINT c = 0; c < kShadowCascades; ++c ) m_ShouldUpdateCascade[c] = !m_CascadeSkipped[c];
 		m_CascadeMatricesValid = false;   // the frozen matrices no longer describe any rendered slice
 		for ( UINT c = 0; c < kShadowCascades; ++c ) {
@@ -1665,7 +1673,7 @@ void D3D12ShadowMap::RecordCascade( UINT cascade, D3D12CmdList& cmdList, bool su
 	// pre-culled grass box list. No Gothic mutation, no UpdateMeshLibTexAniState, no ring writes.
 	if ( !cmdList || !m_DsvHeap ) return;
 	const UINT c = cascade;
-	// Lazily frozen this frame (see kLazyLastCascadeInterval): its slice keeps the depth it holds and must NOT
+	// Lazily frozen this frame (see LazyInterval): its slice keeps the depth it holds and must NOT
 	// even be cleared. Gated here rather than at the call sites so every path into this function agrees.
 	if ( !m_ShouldUpdateCascade[c] ) return;
 	const UINT frame = m_E->m_FrameIndex;

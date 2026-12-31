@@ -95,6 +95,8 @@ public:
     struct SunBlockerDraw { UINT IndexCount; UINT StartIndex; };   // in the wrapped world index buffer
     /** The world's meshes changed: the next RefreshSunBlockers collects the shells again. */
     void InvalidateSunBlockers() { m_SunBlockersDirty = true; }
+    /** Another world or sun direction: the next frame draws every cascade again. */
+    void InvalidateCascades() { m_CascadeMatricesValid = false; }
     /** Collects the loaded world's shells if they changed. Main thread, needs a wrapped world mesh. */
     void RefreshSunBlockers();
     /** Replaces `out` with the shells inside `frustum`. Any thread. */
@@ -278,17 +280,20 @@ private:
     UINT m_AttachOpaqueDrawCount[kShadowCascades] = {};
     bool m_SkelArgsOverflowLogged = false;   // log-once; a racing second log line is harmless
 
-    // LazyCascadeUpdate: the last cascade is redrawn every kLazyLastCascadeInterval-th frame. In between it keeps its
-    // matrices, frustum and depth slice, and its whole cull -> build -> record chain is skipped.
-    static constexpr size_t kLazyLastCascadeInterval = 3;
+    // LazyCascadeUpdate redraws the last cascade on every 4th frame and a middle one on every 2nd, never both on the
+    // same frame. In between a cascade keeps its matrices, frustum and depth slice, and none of its jobs run.
+    static constexpr UINT kLazyLastCascadeInterval = 4;
+    static constexpr UINT kLazyMiddleCascadeInterval = 2;
+    /** Every how many frames this cascade is due; 1 = always (NPC casters, LazyCascadeUpdate off, or not in use). */
+    UINT LazyInterval( UINT cascade ) const;
     // ...but every frame while a caster of at least kLazyMinCasterTexels moves its shadow by more than
     // kLazyMaxStepTexels between two redraws. The filter is 4 to 8 texels wide, so a smaller step does not show.
     static constexpr float kLazyMaxStepTexels = 1.0f;
     static constexpr float kLazyMinCasterTexels = 80.0f;
     size_t m_LazyFrameCounter = 0;
     bool m_ShouldUpdateCascade[kShadowCascades] = {};   // resolved in ComputeCascadeMatrices, read everywhere else
-    // World units per frame the fastest of those casters moved when the cascade was last drawn: morph meshes, moving
-    // vobs, trees in the wind. Written by the cascade's own job, read by the next frame's ComputeCascadeMatrices.
+    // World units per frame its casters moved at most when the cascade was last drawn: large morph meshes and moving
+    // vobs, any tree in the wind. Written by the cascade's own job, read by the next frame's ComputeCascadeMatrices.
     float m_CascadeCasterMotion[kShadowCascades] = {};
     bool m_CascadeMatricesValid = false;                // first frame (and after a Resize) nothing may be frozen
     // [Shadows] NumShadowCascades, clamped to kShadowCascades. Slots 0..m_NumCascades-1 are in use, the last of them

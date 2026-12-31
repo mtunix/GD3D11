@@ -459,6 +459,7 @@ void D3D12GraphicsEngine::OnLoadWorld()
     m_VisPick->Invalidate();
     m_GpuWorld->Reset();
     m_ShadowMap.InvalidateSunBlockers();
+    m_ShadowMap.InvalidateCascades();
     m_WorldTessTableVersion = UINT32_MAX;
     m_MaterialMapsTexVersion = UINT32_MAX;
     m_MenuBackdropValid = false;   // shows the old world

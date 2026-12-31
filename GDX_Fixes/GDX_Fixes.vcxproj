@@ -114,6 +114,7 @@ copy /y "$(OutDir)$(TargetName).pdb" "$(G1_SYSTEM_PATH)\$(TargetName).pdb"
     <ClCompile Include="Fixes\RayCacheRemove.cpp" />
     <ClCompile Include="Fixes\AniNameLookup.cpp" />
     <ClCompile Include="Fixes\VarReferenceReset.cpp" />
+    <ClCompile Include="Fixes\FarLoopingEffects.cpp" />
     <ClCompile Include="Fixes\ReleaseVobLightRefsOnce.cpp" />
     <ClCompile Include="Audit.cpp" />
     <ClCompile Include="Profiler.cpp" />

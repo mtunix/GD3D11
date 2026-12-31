@@ -49,6 +49,7 @@ SaveWriteBuffer=0
 | `RayCacheRemove` | G2, G1 | Ray caches of collision objects leave their global list by a hash index instead of a walk over the whole list for each. `-GRAYCACHEVERIFY` compares with the walk. |
 | `AniNameLookup` | G2, G1 | `zCModelPrototype::SearchAniIndex` tries the position the name had last time and proves it against the sorted array before using it. `-GANINAMEVERIFY` compares with the engine's search. |
 | `VarReferenceReset` | G2, G1 | Script variables that point to a deleted item or NPC are cleared in one tight loop instead of three calls per variable. |
+| `FarLoopingEffects` | G2, G1 | Looping particle effects of visual FX (the glitter of items lying in the world) stand still while they are not drawn and more than 120 m from the camera; the engine updated them every frame at any distance. Effects that end, collide or start other effects run on. `-GNOFARLOOPINGEFFECTS` also turns it off, `-GFAREFFECTSTATS` logs how many updates are skipped. |
 
 Values in `GDX_Fixes.ini`: `0`/`off`/`false`, `1`/`on`/`true`, and `2`/`fast` for the fixes that offer an
 approximating variant (a fix without one runs `2` as `1`).

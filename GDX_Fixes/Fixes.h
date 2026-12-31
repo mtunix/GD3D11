@@ -30,4 +30,5 @@ namespace Gdx::Fixes {
     extern const FixDef RayCacheRemove;
     extern const FixDef AniNameLookup;
     extern const FixDef VarReferenceReset;
+    extern const FixDef FarLoopingEffects;
 }

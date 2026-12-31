@@ -13,7 +13,7 @@ cbuffer SnowFieldCB : register( b0 )
 	float2   FieldOrigin;         // the field's minimum x, z
 	float    HeightTop;           // height map depth 0 is this high; depth 1 is HeightRange below it
 	float    HeightRange;
-	float4x4 ShellRainViewProj;   // this frame's rain map
+	float4x4 ShellRainViewProj;   // the rain map
 	float    SnowCover;           // SnowTracks::ShadedCover
 	float    SnowPrintFill;
 	int2     SnowPrintOrigin;

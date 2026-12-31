@@ -23,6 +23,12 @@
 
 constexpr float snowSpeedFactor = 0.15f;
 
+// When the rain-shadowmap is drawn again: D3D12's frame count in rain, and like there 3 % of the map's width. Not
+// less often while snow only lies: casters whose textures are still loading are missing from the map until then.
+constexpr size_t kRainMapRefreshFrames = 10;
+constexpr float kRainMapRefreshDistance = 500.0f;
+constexpr float kRainMapRefreshDirectionCos = 0.9998f;   // about one degree
+
 namespace {
     const float2 snowScale( 3.0f, 3.0f );
     const float2 rainScale( 30.0f / 10.0f, 30.0f / 2.0f );
@@ -536,6 +542,33 @@ XRESULT D3D11Effect::LoadRainResources()
     return XR_SUCCESS;
 }
 
+D3D11Effect::RainShadowmapInputs D3D11Effect::GatherRainShadowmapInputs() {
+    const GothicRendererSettings& settings = Engine::GAPI->GetRendererState().RendererSettings;
+    RainShadowmapInputs inputs = {};
+    inputs.CameraPosition = Engine::GAPI->GetCameraPosition();
+    XMVECTOR rainVelocity = XMLoadFloat3( &settings.RainGlobalVelocity );
+    if ( XMVectorGetX( XMVector3LengthSq( rainVelocity ) ) < 0.0001f ) {
+        rainVelocity = XMVectorSet( 0, -1, 0, 0 );
+    }
+    XMStoreFloat3( &inputs.Direction, XMVector3Normalize( rainVelocity * -1.0f ) );
+    inputs.VobDrawRadii = { settings.OutdoorVobDrawRadius, settings.OutdoorSmallVobDrawRadius, settings.IndoorVobDrawRadius };
+    inputs.DrawVobs = settings.DrawVOBs;
+    inputs.DrawWorldMesh = settings.DrawWorldMesh;
+    return inputs;
+}
+
+bool D3D11Effect::IsRainShadowmapStale() const {
+    if ( !IsRainShadowmapValid() ) return true;
+    if ( Engine::GAPI->GetFrameNumber() - RainShadowmapFrame >= kRainMapRefreshFrames ) return true;
+
+    const RainShadowmapInputs now = GatherRainShadowmapInputs();
+    const RainShadowmapInputs& drawn = RainShadowmapDrawnWith;
+    const XMVECTOR moved = XMLoadFloat3( &now.CameraPosition ) - XMLoadFloat3( &drawn.CameraPosition );
+    return XMVectorGetX( XMVector3LengthSq( moved ) ) > kRainMapRefreshDistance * kRainMapRefreshDistance
+        || XMVectorGetX( XMVector3Dot( XMLoadFloat3( &now.Direction ), XMLoadFloat3( &drawn.Direction ) ) ) < kRainMapRefreshDirectionCos
+        || now.VobDrawRadii != drawn.VobDrawRadii || now.DrawVobs != drawn.DrawVobs || now.DrawWorldMesh != drawn.DrawWorldMesh;
+}
+
 /** Renders the rain-shadowmap */
 XRESULT D3D11Effect::DrawRainShadowmap() {
     D3D11GraphicsEngine* e = reinterpret_cast<D3D11GraphicsEngine*>(Engine::GraphicsEngine); // TODO: This has to be a cast to D3D11GraphicsEngineBase!
@@ -562,15 +595,13 @@ XRESULT D3D11Effect::DrawRainShadowmap() {
         return XR_SUCCESS;
     }
 
-    CameraReplacement& cr = RainShadowmapCameraRepl;
+    // Everyone samples with RainShadowmapCameraRepl, so it only changes together with the content
+    CameraReplacement cr = {};
 
     // Get the section we are currently in
-    XMVECTOR p = Engine::GAPI->GetCameraPositionXM();
-    XMVECTOR rainVelocity = XMLoadFloat3( &Engine::GAPI->GetRendererState().RendererSettings.RainGlobalVelocity );
-    if ( XMVectorGetX( XMVector3LengthSq( rainVelocity ) ) < 0.0001f ) {
-        rainVelocity = XMVectorSet( 0, -1, 0, 0 );
-    }
-    XMVECTOR dir = XMVector3Normalize( rainVelocity * -1.0f );
+    const RainShadowmapInputs inputs = GatherRainShadowmapInputs();
+    XMVECTOR p = XMLoadFloat3( &inputs.CameraPosition );
+    XMVECTOR dir = XMLoadFloat3( &inputs.Direction );
 
     // Set the camera height to the highest point in this section
     p += dir * 6000.0f;
@@ -588,6 +619,12 @@ XRESULT D3D11Effect::DrawRainShadowmap() {
 
     const auto size = RainShadowmap->GetSizeX();
     const auto legacySingleShadowMapScaleFactor = Toolbox::GetRecommendedWorldShadowRangeScaleForSize( size );
+
+    // Whole texels across the map, so the edges do not jump from one redraw to the next
+    const auto snapToTexels = [texel = legacySingleShadowMapScaleFactor]( XMMATRIX& view ) {
+        view.r[3] = XMVectorSelect( view.r[3], XMVectorRound( view.r[3] / texel ) * texel, g_XMSelect1100 );
+    };
+    snapToTexels( crViewReplacement );
 
     XMMATRIX crProjectionReplacement = XMMatrixOrthographicLH(
         size * legacySingleShadowMapScaleFactor,
@@ -611,6 +648,7 @@ XRESULT D3D11Effect::DrawRainShadowmap() {
         // Keep rain occlusion alive even if a custom rain direction produced a degenerate camera basis.
         XMVECTOR fallbackUp = XMVectorSet( 1, 0, 0, 0 );
         crViewReplacement = XMMatrixLookAtLH( p, lookAt, fallbackUp );
+        snapToTexels( crViewReplacement );
         XMStoreFloat4x4( &cr.ViewReplacement, XMMatrixTranspose( crViewReplacement ) );
         cr.frustum.BuildOrthographic( crViewReplacement,
             size * legacySingleShadowMapScaleFactor,
@@ -623,8 +661,13 @@ XRESULT D3D11Effect::DrawRainShadowmap() {
         return XR_SUCCESS;
     }
 
+    RainShadowmapCameraRepl = cr;
+    RainShadowmapDrawnWith = inputs;
+    RainShadowmapFrame = Engine::GAPI->GetFrameNumber();
+    RainShadowmapValid = true;
+
     // Replace gothics camera
-    Engine::GAPI->SetCameraReplacementPtr( &cr );
+    Engine::GAPI->SetCameraReplacementPtr( &RainShadowmapCameraRepl );
 
     // Make alpharef a bit more aggressive, to make trees less rain-proof
 

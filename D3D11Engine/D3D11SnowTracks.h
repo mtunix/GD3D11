@@ -20,7 +20,7 @@ public:
         int32_t originTexel[2] = { 0, 0 };
     };
 
-    /** Prints and probes for this frame. rainSrv/rainViewProj: this frame's rain map (null = keep the old answers). */
+    /** Prints and probes for this frame. rainSrv/rainViewProj: the rain map (null = keep the old answers). */
     void Run( D3D11GraphicsEngine& engine, const GothicRendererSettings& settings, ID3D11ShaderResourceView* rainSrv,
               const DirectX::XMFLOAT4X4& rainViewProj );
     ShadeConstants Shading() const;

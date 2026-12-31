@@ -2831,14 +2831,14 @@ void D3D11GraphicsEngine::BindSnowResources( bool snowGeometry ) {
     SnowConstantBuffer sn = {};
     sn.SN_Cover = SnowTracks::ShadedCover();
     // The snow is limited by the rain map (no snow under roofs), and the characters' sky exposure is read from it:
-    // draw it now if the lighting has not yet
+    // bring it up to date now if the lighting has not yet
     const bool probes = settings.ActorSnow && !SnowTracks::Probes().empty() && !FeatureLevel10Compatibility;
-    if ( ( sn.SN_Cover > 0.0f || probes ) && ShadowMaps && !ShadowMaps->RainShadowmapDrawnThisFrame() ) {
+    if ( ( sn.SN_Cover > 0.0f || probes ) && ShadowMaps && !ShadowMaps->IsRainShadowmapUsable() ) {
         ShadowMaps->DrawRainShadowmap();
         SetDefaultStates();
         SetViewport( ViewportInfo( 0, 0, GetResolution() ) );
     }
-    const bool rainValid = ShadowMaps && ShadowMaps->RainShadowmapDrawnThisFrame();
+    const bool rainValid = ShadowMaps && ShadowMaps->IsRainShadowmapUsable();
     XMStoreFloat4x4( &sn.SN_InvView, XMMatrixInverse( nullptr, Engine::GAPI->GetViewMatrixXM() ) );
     const auto& rainCam = Effects->GetRainShadowmapCameraRepl();
     XMStoreFloat4x4( &sn.SN_RainViewProj, XMLoadFloat4x4( &rainCam.ProjectionReplacement ) * XMLoadFloat4x4( &rainCam.ViewReplacement ) );
@@ -2863,7 +2863,7 @@ void D3D11GraphicsEngine::BindSnowResources( bool snowGeometry ) {
     std::copy_n( SnowTracks::HeatSources(), SnowTracks::kMaxHeat, sn.SN_Heat );
     static_assert( sizeof( sn.SN_Heat ) == SnowTracks::kMaxHeat * sizeof( XMFLOAT4 ), "SN_Heat mirrors SnowTracks::kMaxHeat" );
 
-    // Snow as geometry: the field from this frame's rain map and prints, before the G-buffer targets are bound
+    // Snow as geometry: the field from the rain map and this frame's prints, before the G-buffer targets are bound
     if ( snowGeometry && m_SnowShellFrame != Engine::GAPI->GetFrameNumber() ) {
         m_SnowShellFrame = Engine::GAPI->GetFrameNumber();
         if ( settings.SnowGeometry && !m_SnowShell ) m_SnowShell = std::make_unique<D3D11SnowShell>();
@@ -10164,7 +10164,7 @@ void D3D11GraphicsEngine::DrawFrameParticles(
 
     // Alpha-blended particles (smoke, mist) follow the weather and the time of day (PS_ParticleBlend). Bound by
     // slot, so the shader switches below keep it: b3 weather, t4 the rain map for the sky exposure, s2 its sampler.
-    const bool rainMapValid = ShadowMaps && ShadowMaps->RainShadowmapDrawnThisFrame();
+    const bool rainMapValid = ShadowMaps && ShadowMaps->IsRainShadowmapUsable();
     {
         ParticleWeatherConstantBuffer pw = {};
         const auto& rainCam = Effects->GetRainShadowmapCameraRepl();
@@ -10263,6 +10263,7 @@ void D3D11GraphicsEngine::OnVobsReset() {
     // Every light is deleted with the vobs, so no cube is worth keeping, and the removals and additions of a
     // savegame load needn't be matched against the bakes.
     if ( ShadowMaps ) ShadowMaps->GetPointSlots().ReleaseAllSlots();
+    if ( Effects ) Effects->InvalidateRainShadowmap();   // every world and savegame load comes through here
 }
 
 /** Called when a vob was removed from the world */

@@ -22,7 +22,7 @@ cbuffer ParticleWeather : register( b3 )
 	float PW_RainFx;          // GetRainFXWeight: rain or snow falling now
 	float PW_Overcast;        // GSky overcast (AC_Weather.x)
 	float PW_SunHeight;       // AC_LightPos.y
-	uint PW_RainMapValid;     // the rain map was drawn this frame; else everything counts as open sky
+	uint PW_RainMapValid;     // the rain map is kept up (rain, snow); else everything counts as open sky
 	float3 PW_WeatherTint;    // GSky weather tint (AC_Weather.yzw), multiplies a grey
 	uint PW_WeatherActive;    // outdoor world with a sky; 0 = leave particles alone
 };

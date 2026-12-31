@@ -21,7 +21,7 @@ cbuffer SnowCB : register( b9 )
 	float  SN_PrintFill;        // footprint map: its fill clock (SnowTrackMap)
 	float  SN_PrintDepth;       // world units a full print sinks at this cover
 	int2   SN_PrintOrigin;      // the map window's minimum world texel
-	uint   SN_RainValid;        // the rain map was drawn this frame; without it there is no snow (as on D3D12)
+	uint   SN_RainValid;        // the rain map is kept up; without it there is no snow (as on D3D12)
 	uint   SN_PrintValid;       // the footprint map is bound
 	float2 SN_Pad;
 	float4 SN_Heat[SNOW_HEAT_MAX];   // fires melting the snow (SnowTracks::HeatSources), w = radius, 0 = unused

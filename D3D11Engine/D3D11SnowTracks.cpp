@@ -257,7 +257,7 @@ void D3D11SnowTracks::RunProbes( D3D11GraphicsEngine& engine, ID3D11ShaderResour
             m_ProbeKeys[slot].clear();
         }
     }
-    // The rain map this frame drew; none: keep the old answers
+    // Without a rain map keep the old answers
     if ( SnowTracks::Probes().empty() || !rainSrv ) return;
 
     const uint32_t count = SnowTrackMap::PackProbes( m_Items.data(), m_ProbeKeys[slot] );

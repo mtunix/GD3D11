@@ -1174,12 +1174,14 @@ XRESULT D3D11ShadowMap::DrawWorldShadow( )
 }
 
 XRESULT D3D11ShadowMap::DrawRainShadowmap() {
-    // Draw rainmap, if raining or snow lies; once per frame
+    // Keep the rainmap up, if raining or snow lies; once per frame
     const size_t frame = Engine::GAPI->GetFrameNumber();
     if ( m_RainMapFrame == frame ) return XR_SUCCESS;
     if ( Engine::GAPI->GetRainFXWeight() > 0.00001f || SnowTracks::ShadedCover() > 0.0f ) {
+        const bool keptUp = m_RainMapFrame + 1 == frame;   // else the weather just began
         m_RainMapFrame = frame;
         auto graphicsEngine = reinterpret_cast<D3D11GraphicsEngine*>(Engine::GraphicsEngine);
+        if ( keptUp && !graphicsEngine->Effects->IsRainShadowmapStale() ) return XR_SUCCESS;
         auto _ = graphicsEngine->RecordGraphicsEvent( GE_NAME( "DrawRainShadowmap" ) );
         ZoneScopedN( "DrawRainShadowmap" );
 
@@ -1188,9 +1190,9 @@ XRESULT D3D11ShadowMap::DrawRainShadowmap() {
     return XR_SUCCESS;
 }
 
-bool D3D11ShadowMap::RainShadowmapDrawnThisFrame() const {
+bool D3D11ShadowMap::IsRainShadowmapUsable() const {
     auto graphicsEngine = reinterpret_cast<D3D11GraphicsEngine*>( Engine::GraphicsEngine );
-    return m_RainMapFrame == Engine::GAPI->GetFrameNumber() && graphicsEngine->Effects->GetRainShadowmap();
+    return m_RainMapFrame == Engine::GAPI->GetFrameNumber() && graphicsEngine->Effects->IsRainShadowmapValid();
 }
 
 XRESULT D3D11ShadowMap::DrawPointlightLights(

@@ -4,7 +4,7 @@
 // (VS/PS_SnowHeight.hlsl, only when the field moves), the shared field passes of include/SnowField.hlsl turn it into
 // a smoothed snow depth field every frame (CS_SnowField.hlsl), and VS_SnowGrid.hlsl displaces a clipmap grid by it:
 // into the deferred G-buffer (PS_SnowGrid.hlsl) and the sun cascades as a caster. Built in
-// D3D11GraphicsEngine::BindSnowResources, after this frame's rain map; the cascades come later in the frame.
+// D3D11GraphicsEngine::BindSnowResources, after the rain map; the cascades come later in the frame.
 #include <cstdint>
 #include <DirectXMath.h>
 #include <wrl/client.h>
@@ -23,7 +23,7 @@ struct ID3D11Query;
 class D3D11SnowShell {
 public:
     /** Once per frame, before the G-buffer pass: decides whether this frame has snow geometry and builds the field.
-        sn: this frame's SnowCB; rainSrv this frame's rain map, printSrv the footprint map (null = none). */
+        sn: this frame's SnowCB; rainSrv the rain map, printSrv the footprint map (null = none). */
     void Build( D3D11GraphicsEngine& engine, const GothicRendererSettings& settings, const SnowConstantBuffer& sn,
                 ID3D11ShaderResourceView* rainSrv, ID3D11ShaderResourceView* printSrv );
     /** In the deferred G-buffer pass, after the world, with SnowCB bound (BindSnowResources). */

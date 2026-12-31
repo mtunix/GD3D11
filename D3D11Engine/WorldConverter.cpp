@@ -1266,6 +1266,34 @@ static bool IsSunBlockerMaterial( std::string_view matName )
     return matName.starts_with( "SUN_BLOCKER" );
 }
 
+/** WorldMeshInfo::WaterScroll of a mesh whose material scrolls its texture by `delta` (uv per millisecond). */
+static std::vector<XMFLOAT2> TextureScrollOverGround( const MeshInfo& mesh, const XMFLOAT2& delta )
+{
+    std::vector<XMFLOAT2> scroll( mesh.Indices.size() / 3, XMFLOAT2( 0.0f, 0.0f ) );
+    for ( size_t t = 0; t < scroll.size(); ++t ) {
+        const ExVertexStruct& a = mesh.Vertices[mesh.Indices[t * 3]];
+        const ExVertexStruct& b = mesh.Vertices[mesh.Indices[t * 3 + 1]];
+        const ExVertexStruct& c = mesh.Vertices[mesh.Indices[t * 3 + 2]];
+        const float x1 = b.Position.x - a.Position.x, y1 = b.Position.y - a.Position.y, z1 = b.Position.z - a.Position.z;
+        const float x2 = c.Position.x - a.Position.x, y2 = c.Position.y - a.Position.y, z2 = c.Position.z - a.Position.z;
+        const float det = x1 * z2 - x2 * z1;
+        const float nx = y1 * z2 - z1 * y2, nz = x1 * y2 - y1 * x2;
+        // Steeper than 60 degrees: the texture runs down, not over the ground
+        if ( std::abs( det ) < 1e-3f || det * det < 0.25f * ( nx * nx + det * det + nz * nz ) ) continue;
+
+        // J = d(uv) / d(world xz), here times det; a pattern scrolled by delta moves by -J^-1 * delta
+        const float u1 = b.TexCoord.x - a.TexCoord.x, v1 = b.TexCoord.y - a.TexCoord.y;
+        const float u2 = c.TexCoord.x - a.TexCoord.x, v2 = c.TexCoord.y - a.TexCoord.y;
+        const float ux = u1 * z2 - u2 * z1, uz = u2 * x1 - u1 * x2;
+        const float vx = v1 * z2 - v2 * z1, vz = v2 * x1 - v1 * x2;
+        const float jdet = ux * vz - uz * vx;
+        const float k = -1000.0f * det / jdet;   // per second
+        const XMFLOAT2 velocity( k * ( vz * delta.x - uz * delta.y ), k * ( ux * delta.y - vx * delta.x ) );
+        if ( jdet != 0.0f && std::isfinite( velocity.x ) && std::isfinite( velocity.y ) ) scroll[t] = velocity;
+    }
+    return scroll;
+}
+
 /** Converts the worldmesh into a more usable format */
 HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPolygons, std::map<int, std::map<int, WorldMeshSectionInfo>>* outSections, WorldInfo* info, MeshInfo** outWrappedMesh, bool indoorLocation ) {
     ZoneScoped;
@@ -1814,6 +1842,17 @@ HRESULT WorldConverter::ConvertWorldMesh( zCPolygon** polys, unsigned int numPol
 
     *outWrappedMesh = wmi;
     GetStaticLightFarField().CaptureWorldVertices( wrappedVertices, indoorLocation );
+
+    // The slim copy below has no texture coordinates; RiverField needs to know where scrolling water runs
+    for ( auto const& itx : *outSections ) {
+        for ( auto const& ity : itx.second ) {
+            for ( auto const& [key, mesh] : ity.second.WorldMeshes ) {
+                const bool water = key.Info && ( key.Info->IsWater() || key.Info->MaterialType == MaterialInfo::MT_WaterfallFoam );
+                if ( water && key.Material && key.Material->HasTexAniMap() )
+                    mesh->WaterScroll = TextureScrollOverGround( *mesh, key.Material->GetTexAniMapDelta() );
+            }
+        }
+    }
 
     // Everything that needed the full 60-byte vertices has run (section buffers uploaded, both
     // WrapVertexBuffers passes done); trade them for the 28-byte slim copy. See WorldVertexCPU.

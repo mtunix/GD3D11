@@ -945,6 +945,9 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
     ImGui::BeginDisabled( settings.WaterShoreFoam == GothicRendererSettings::WATER_FOAM_OFF );
     ComboRow( "Shore Foam Style", "##WaterShoreFoamStyle", shoreFoamStyles, &settings.WaterShoreFoamStyle );
     ImGui::EndDisabled();
+    SliderFloatRow( "River Current", "##RiverCurrent", &settings.RiverCurrent, 0.0f, 2.0f, "%.2f",
+        "How fast rivers flow along their bed. 1 = natural, 0 = off.\n"
+        "Bakes a map of the currents when the world loads (or when you switch it on)." );
 
 #if defined(BUILD_GOTHIC_2_6_fix) || defined(BUILD_GOTHIC_1_CLASSIC)
 #if defined(BUILD_GOTHIC_1_CLASSIC)

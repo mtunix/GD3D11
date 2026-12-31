@@ -37,6 +37,7 @@
 #include "../zCTexture.h"
 #include "../WaterProfile.h"
 #include "../ShoreField.h"
+#include "../RiverField.h"
 #include "../D3D7/MyDirectDrawSurface7.h"
 #include "D3D12RayTracing.h"
 
@@ -112,10 +113,14 @@ namespace {
 
         UINT SsprIndex;               // planar mirror color SRV (height SRV follows); 0xFFFFFFFF => march only
         float SsprPlaneY;             // its water plane
-        UINT SsprPad[2];
+        UINT RiverIndex;              // RiverField texture; only read while RiverMapping.w > 0
+        float ShowRiver;              // WaterShowRiver
+        XMFLOAT4 RiverMapping;        // RiverField::GetMapping, w = 0 without a field
+        XMFLOAT4 RiverAtlas;          // RiverField::GetAtlas
     };
-    static_assert( sizeof( WaterCBData ) == 416, "WaterCBData must match Water.hlsl's b2 layout" );
-    static_assert( offsetof( WaterCBData, RippleMapping ) % 16 == 0, "HLSL starts a float4 on a 16-byte row" );
+    static_assert( sizeof( WaterCBData ) == 448, "WaterCBData must match Water.hlsl's b2 layout" );
+    static_assert( offsetof( WaterCBData, RippleMapping ) % 16 == 0 && offsetof( WaterCBData, RiverMapping ) % 16 == 0,
+        "HLSL starts a float4 on a 16-byte row" );
 
     // Resting state of the water copies: the water PS and the sky-average compute pass both read them.
     constexpr D3D12_RESOURCE_STATES kWaterCopyReadState =
@@ -600,6 +605,18 @@ void D3D12GraphicsEngine::DrawWaterSurfaces() {
         if ( copiesReady ) skyAverageReady = UpdateWaterSkyAverage( waterSceneSrvSlot, waterDepthSrvSlot );
     }
 
+    // The rivers' current, for the water CB and the ray-traced reflections
+    UINT riverSrvSlot = UINT_MAX;
+    XMFLOAT4 riverMapping( 0.0f, 0.0f, 0.0f, 0.0f ), riverAtlas( 0.0f, 0.0f, 0.0f, 0.0f );
+    if ( RiverField* riverField = Engine::GAPI->GetRiverField() ) {
+        D3D12Texture* riverTexture = D3D12Texture::From( riverField->GetTexture() );
+        if ( riverTexture->HasSRV() ) {
+            riverSrvSlot = riverTexture->GetSrvSlot();
+            riverMapping = riverField->GetMapping( Engine::GAPI->GetRendererState().RendererSettings.RiverCurrent );
+            riverAtlas = riverField->GetAtlas();
+        }
+    }
+
     // The planar mirror of the nearest flat water plane, from the same pre-water copies
     const bool waterSspr = copiesReady && RenderWaterSspr( waterSceneSrvSlot, waterDepthSrvSlot );
 
@@ -661,6 +678,10 @@ void D3D12GraphicsEngine::DrawWaterSurfaces() {
                 cb.ShoreFieldState = WaterShoreFieldState( true );
             }
         }
+        cb.RiverIndex = riverSrvSlot;
+        cb.RiverMapping = riverMapping;
+        cb.RiverAtlas = riverAtlas;
+        cb.ShowRiver = WaterShowRiver( riverSrvSlot != UINT_MAX );
         cb.OceanDispIndex = UINT_MAX;
         cb.OceanDerivIndex = UINT_MAX;
         if ( oceanSimulated ) {
@@ -838,6 +859,9 @@ void D3D12GraphicsEngine::DrawWaterSurfaces() {
         in.LightsSlot = m_RtLightSrv[m_FrameIndex];
         in.LightCount = in.LightsSlot != UINT_MAX ? m_RtLightCount : 0u;
         in.LightGain = Engine::GAPI->GetRendererState().RendererSettings.WaterRayTracingLightGain;
+        in.RiverSlot = riverSrvSlot;
+        in.RiverMapping = riverMapping;
+        in.RiverAtlas = riverAtlas;
         UINT colorSlot = UINT_MAX, distanceSlot = UINT_MAX;
         if ( m_RayTracing->TraceWater( in, colorSlot, distanceSlot ) ) {
             WaterCBData* patch = reinterpret_cast<WaterCBData*>( m_WaterCBMapped[m_FrameIndex] );

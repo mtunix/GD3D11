@@ -506,6 +506,7 @@ void Registry::RegisterAll( Registry& r ) {
     GDX_FLOAT( OceanCustomTexture ).Range( 0.0f, 1.0f );
     GDX_ENUM( WaterShoreFoam, RS::WATER_FOAM_OFF, RS::WATER_FOAM_ALL );
     GDX_ENUM( WaterShoreFoamStyle, RS::WATER_FOAM_STYLE_SIMPLE, RS::WATER_FOAM_STYLE_COAST );
+    GDX_FLOAT( RiverCurrent ).Range( 0.0f, 2.0f );
     GDX_CHARS( OceanIdentifiers );
     GDX_CHARS( FloatingPlantIdentifiers );
 
@@ -566,6 +567,7 @@ void Registry::RegisterAll( Registry& r ) {
     GDX_BOOL( DebugSettings.FeatureSet.ForceFeatureLevel10 );
     GDX_BOOL( DebugSettings.PointLightDebug.Enabled );
     GDX_BOOL( DebugSettings.WaterDebug.ShowShoreField );
+    GDX_BOOL( DebugSettings.WaterDebug.ShowRiverField );
 }
 
 #undef GDX_KEY

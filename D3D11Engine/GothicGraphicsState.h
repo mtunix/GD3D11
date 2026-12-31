@@ -1193,6 +1193,7 @@ struct GothicRendererSettings {
         WaterShoreFoam = WATER_FOAM_OCEAN;
 #endif
         WaterShoreFoamStyle = WATER_FOAM_STYLE_COAST;
+        RiverCurrent = 1.0f;
         SetOceanIdentifiers( "NW_WATER_LAKE*|*OCEAN*" );
         SetFloatingPlantIdentifiers( "*DUCKWEED*|*SEEROSE*" );
 
@@ -1769,6 +1770,7 @@ struct GothicRendererSettings {
     float OceanCustomTexture;         // water texture over the body; 1 = classic GD3D11 amount
     E_WaterShoreFoam WaterShoreFoam;
     E_WaterShoreFoamStyle WaterShoreFoamStyle;
+    float RiverCurrent;                  // speed of the rivers' baked current (RiverField.h), 1 = as baked, 0 = off
     // D3D12/Vulkan: wading and swimming characters ripple the water (WaterWakes.h, D3D12WaterRipples.h)
     bool WaterWakes;
     // All renderers: snow settles on open, up-facing ground while it snows and melts after (GothicAPI::GetSnowCover,
@@ -1963,6 +1965,7 @@ struct GothicRendererSettings {
         } PointLightDebug;
         struct {
             bool ShowShoreField;   // paints the baked shoreline field over the water
+            bool ShowRiverField;   // paints the rivers' baked current over the water
         } WaterDebug;
     } DebugSettings;
 

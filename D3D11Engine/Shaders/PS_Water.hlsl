@@ -40,6 +40,10 @@ cbuffer WaterParams : register( b3 )
 	float WP_ShoreFieldState;   // 0 = no shoreline field, 1 = field, 2 = debug paint
 	float WP_OceanFFT;          // 1 = the sea is simulated (OceanTess.hlsl)
 	float4 WP_ShoreFieldMapping; // xy = field corner (world xz), zw = 1 / its extent
+	float4 WP_RiverMapping;     // RiverMapping and RiverAtlas of include/RiverField.hlsl
+	float4 WP_RiverAtlas;
+	float WP_ShowRiver;         // 1 = debug paint of the current
+	float3 WP_Pad;
 };
 
 //--------------------------------------------------------------------------------------
@@ -59,6 +63,7 @@ Texture2D<float> TX_SkyAverage : register( t8 );   // 4x1 average on-screen sky 
 Texture2D	TX_ShoreField : register( t9 );        // ShoreField.cpp: distance, depth, seaward xz
 Texture2DArray<float4> TX_OceanDisp : register( t10 );    // simulated ocean (D3D11Ocean.h)
 Texture2DArray<float4> TX_OceanDeriv : register( t11 );
+Texture2D	TX_RiverField : register( t12 );       // RiverField.cpp: the rivers' current
 
 #include <include/OceanTessCB.hlsl>
 cbuffer OceanCB : register( b4 )
@@ -83,6 +88,8 @@ struct PS_INPUT
 	float3 vNormalWS		: TEXCOORD4;
 	float3 vWorldPosition	: TEXCOORD5;
 	float2 vOceanXZ			: TEXCOORD6;
+	float vScrolls			: TEXCOORD7;
+	float vRestY			: TEXCOORD8;
 	float4 vPosition		: SV_POSITION;
 };
 
@@ -267,6 +274,11 @@ float4 WaterShoreField( float2 xz )
 	return TX_ShoreField.SampleLevel( SS_Linear, uv, 0 );
 }
 
+// The rivers' current (include/RiverField.hlsl); a bilinear read never leaves its tile, so the sampler's wrapping is no concern
+#define RiverMapping WP_RiverMapping
+#define RiverAtlas WP_RiverAtlas
+float4 RiverTexel( int2 p ) { return TX_RiverField.Load( int3( p, 0 ) ); }
+
 bool WaterSSREnabled()
 {
 #if SSR_QUALITY > 0
@@ -313,6 +325,8 @@ float4 PSMain( PS_INPUT Input ) : SV_TARGET
 	px.restXZ = Input.vOceanXZ;
 	px.light = Input.vDiffuse.rgb;
 	px.rippleSlope = float2( 0.0f, 0.0f );   // the wake ripple field is D3D12/Vulkan only
+	px.river = WaterRiverAt( float3( Input.vOceanXZ.x, Input.vRestY, Input.vOceanXZ.y ) );
+	px.scrolls = Input.vScrolls;
 	float2 oceanFootprint = abs( ddx( Input.vOceanXZ ) ) + abs( ddy( Input.vOceanXZ ) );
 	[branch] if ( WP_IsOcean > 0.5f && WP_OceanFFT > 0.5f )
 	{
@@ -341,6 +355,8 @@ float4 PSMain( PS_INPUT Input ) : SV_TARGET
 	fr.swellHeight = WP_OceanFFT > 0.5f ? oc.Direction.y : 22.0f;   // b4 is bound with the simulated sea only
 	// Without the simulated sea the swell height is fixed at 22, whose period is 7 s: plain time is continuous then
 	fr.swellPhase = WP_OceanFFT > 0.5f ? oc.Direction.z : fmod( RI_Time / 7.0f, (float)SWELL_PHASE_WRAP );
+
+	fr.showRiver = WP_ShowRiver;
 
 	return float4( ShadeWater( px, fr ), 1.0f );
 }

@@ -35,7 +35,9 @@ struct VS_OUTPUT
 	float4 vDiffuse			: TEXCOORD2;
 	float3 vNormalWS		: TEXCOORD4;
 	float3 vWorldPosition	: TEXCOORD5;
-	float2 vOceanXZ			: TEXCOORD6;   // simulated ocean only (OceanTess.hlsl); unused here
+	float2 vOceanXZ			: TEXCOORD6;   // undisplaced world xz
+	float vScrolls			: TEXCOORD7;   // 1 = the material scrolls its texture
+	float vRestY			: TEXCOORD8;   // undisplaced world y
 	float4 vPosition		: SV_POSITION;
 };
 
@@ -64,6 +66,8 @@ VS_OUTPUT VSMain( VS_INPUT Input )
     Output.vNormalWS = DecodeOctNormal( Input.vNormalOct );
 	Output.vWorldPosition = positionWorld;
 	Output.vOceanXZ = Input.vPosition.xz;
+	Output.vScrolls = any( Input.vTex2 != 0.0f ) ? 1.0f : 0.0f;
+	Output.vRestY = Input.vPosition.y;
 	Output.vTexcoord2.x = mul(float4(positionWorld,1), frame.M_View).z;
 	Output.vTexcoord2.y = length(mul(float4(positionWorld,1), frame.M_View));
 	//Output.vWorldPosition = positionWorld;

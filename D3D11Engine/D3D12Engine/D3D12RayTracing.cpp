@@ -77,10 +77,11 @@ namespace {
         float LightGain, MaxDistance, PixelAngle, LodBias;
         float ProjA, ProjB, FogNear, FogFar;
         XMFLOAT3 FogColor; UINT Flags;
-        UINT LightsIndex, LightCount;
+        UINT LightsIndex, LightCount, RiverIndex, Pad;
+        XMFLOAT4 RiverMapping, RiverAtlas;
     };
     constexpr UINT kRtFlagShadowRays = 1u, kRtFlagAlphaShadows = 2u, kRtFlagScreenReuse = 4u, kRtFlagTextured = 8u;   // WaterRT.hlsl
-    static_assert( sizeof( RtCBData ) == 248, "RtCBData must match WaterRT.hlsl's RtCB" );
+    static_assert( sizeof( RtCBData ) == 288, "RtCBData must match WaterRT.hlsl's RtCB" );
     // Mirror RtShadows.hlsl
     struct RtShadowCBData {
         XMFLOAT4X4 InvViewProjRel;
@@ -114,7 +115,7 @@ namespace {
     constexpr UINT64 kOffGeoms = 0;
     constexpr UINT64 kOffWorldMats = kOffGeoms + sizeof( RtGeomGPU ) * kMaxGeoms;
     constexpr UINT64 kOffCb = AlignUp( kOffWorldMats + sizeof( uint32_t ) * kMaxWorldMaterials, 256 );
-    constexpr UINT64 kOffShadowCb = kOffCb + 256;
+    constexpr UINT64 kOffShadowCb = kOffCb + AlignUp( sizeof( RtCBData ), 256 );
     constexpr UINT64 kOffStatsZero = kOffShadowCb + 256;   // zeros the stats counters are reset from
     constexpr UINT64 kStatsBytes = 16;
     constexpr UINT64 kRingBytes = kOffStatsZero + 256;
@@ -1690,6 +1691,9 @@ struct D3D12RayTracing::Impl {
         // Point lights need shadow rays: unshadowed they would light through walls
         cb.LightsIndex = in.LightsSlot;
         cb.LightCount = tier.ShadowRays && in.LightGain > 0.0f ? in.LightCount : 0u;
+        cb.RiverIndex = in.RiverSlot;
+        cb.RiverMapping = in.RiverMapping;
+        cb.RiverAtlas = in.RiverAtlas;
         memcpy( s.RingPtr + kOffCb, &cb, sizeof( cb ) );
 
         if ( OutState != D3D12_RESOURCE_STATE_UNORDERED_ACCESS ) {

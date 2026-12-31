@@ -393,6 +393,7 @@ class zCVobLight;
 class MyDirectDrawSurface7;
 class GVegetationBox;
 class ShoreField;
+class RiverField;
 class zCMorphMesh;
 class zCProgMeshProto;
 class zCDecal;
@@ -697,6 +698,9 @@ public:
     /** The loaded world's shoreline field (ShoreField.h), baked on first use; null without water next to land
         or while the coast simulation is off. */
     ShoreField* GetShoreField();
+
+    /** The current of the loaded world's rivers (RiverField.h), baked on first use; null when nothing flows or RiverCurrent is 0. */
+    RiverField* GetRiverField();
 
     /** Returns the loaded skeletal mesh vobs */
     std::vector<SkeletalVobInfo*>& GetSkeletalMeshVobs();

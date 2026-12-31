@@ -597,8 +597,12 @@ struct WaterParamsConstantBuffer {
     float WP_ShoreFieldState;    // WaterShoreFieldState
     float WP_OceanFFT;           // 1 = the sea is simulated and tessellated (OceanTess.hlsl)
     XMFLOAT4 WP_ShoreFieldMapping;   // ShoreField::GetMapping
+    XMFLOAT4 WP_RiverMapping;    // RiverField::GetMapping, w = 0 without a field
+    XMFLOAT4 WP_RiverAtlas;      // RiverField::GetAtlas
+    float WP_ShowRiver;          // WaterShowRiver
+    float WP_Pad[3];
 };
-static_assert( sizeof( WaterParamsConstantBuffer ) == 80 );
+static_assert( sizeof( WaterParamsConstantBuffer ) == 128 );
 
 struct AtmosphereConstantBuffer {
     float AC_Kr4PI;

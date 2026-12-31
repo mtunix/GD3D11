@@ -23,6 +23,7 @@ struct TessVertex
 	float3 wnrm : NORMAL;
 	float2 uv   : TEXCOORD0;
 	float4 col  : TEXCOORD1;
+	float scrolls : TEXCOORD2;   // 1 = the material scrolls its texture
 };
 
 TessVertex VSMain( VS_INPUT Input )
@@ -34,5 +35,6 @@ TessVertex VSMain( VS_INPUT Input )
 	ani -= floor( ani );
 	o.uv = Input.vTex1 + ani;
 	o.col = Input.vDiffuse;
+	o.scrolls = any( Input.vTex2 != 0.0f ) ? 1.0f : 0.0f;
 	return o;
 }

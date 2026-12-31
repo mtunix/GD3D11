@@ -5,9 +5,7 @@
 #include "GfxTexture.h"
 #include "GothicAPI.h"
 #include "OceanSpectrum.h"
-#include "WorldMeshSection.h"
-#include "WorldObjects.h"
-#include "zCMaterial.h"
+#include "WorldTriangles.h"
 #include <DirectXPackedVector.h>
 #include <chrono>
 
@@ -26,7 +24,7 @@ namespace {
     constexpr float kFar = 1e20f;                  // distance transform: not a site
     constexpr int   kBlurRadius = 2;               // texels; smooths the seaward direction
 
-    enum class ETriangleKind { Skip, Water, Ground };
+    using ETriangleKind = WorldTriangles::EKind;
 
     struct Grid {
         int Width = 0;
@@ -38,56 +36,22 @@ namespace {
         size_t Count() const { return static_cast<size_t>( Width ) * Height; }
     };
 
-    ETriangleKind ClassifyMesh( const MeshKey& key ) {
-        if ( !key.Info ) return ETriangleKind::Skip;
-        if ( key.Info->IsWater() ) return ETriangleKind::Water;
-        switch ( key.Info->MaterialType ) {
-        case MaterialInfo::MT_Portal:
-        case MaterialInfo::MT_WaterfallFoam:
-        case MaterialInfo::MT_FullAlpha:
-            return ETriangleKind::Skip;
-        default:
-            break;
-        }
-        if ( key.Material ) {
-            const auto alphaFunc = key.Material->GetAlphaFunc();
-            if ( alphaFunc > zRND_ALPHA_FUNC_NONE && alphaFunc != zRND_ALPHA_FUNC_TEST ) return ETriangleKind::Skip;
-        }
-        return ETriangleKind::Ground;
-    }
-
     /** Calls visit( kind, a, b, c ) for every world mesh triangle; flat water only, waterfalls are skipped. */
     template <typename Visit>
     void ForEachTriangle( const std::map<int, std::map<int, WorldMeshSectionInfo>>& sections, Visit&& visit ) {
-        for ( const auto& [sx, row] : sections ) {
-            for ( const auto& [sz, section] : row ) {
-                for ( const auto& [key, mesh] : section.WorldMeshes ) {
-                    if ( !mesh ) continue;
-                    const ETriangleKind kind = ClassifyMesh( key );
-                    if ( kind == ETriangleKind::Skip ) continue;
-
-                    const std::vector<WorldVertexCPU>* cpu = mesh->GetCpuVertices();
-                    const size_t vertexCount = cpu ? cpu->size() : mesh->Vertices.size();
-                    auto position = [&]( VERTEX_INDEX i ) -> const XMFLOAT3& {
-                        return cpu ? ( *cpu )[i].Position : mesh->Vertices[i].Position;
-                    };
-                    for ( size_t i = 0; i + 2 < mesh->Indices.size(); i += 3 ) {
-                        const VERTEX_INDEX i0 = mesh->Indices[i], i1 = mesh->Indices[i + 1], i2 = mesh->Indices[i + 2];
-                        if ( i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount ) continue;
-                        const XMFLOAT3& a = position( i0 );
-                        const XMFLOAT3& b = position( i1 );
-                        const XMFLOAT3& c = position( i2 );
-                        if ( kind == ETriangleKind::Water ) {
-                            const XMVECTOR n = XMVector3Cross( XMVectorSubtract( XMLoadFloat3( &b ), XMLoadFloat3( &a ) ),
-                                                               XMVectorSubtract( XMLoadFloat3( &c ), XMLoadFloat3( &a ) ) );
-                            const float len = XMVectorGetX( XMVector3Length( n ) );
-                            if ( len <= 0.0f || std::abs( XMVectorGetY( n ) ) < kFlatWaterNormalY * len ) continue;
-                        }
-                        visit( kind, a, b, c );
-                    }
+        WorldTriangles::ForEachMesh( sections, [&]( const MeshKey& key, const WorldMeshInfo& mesh ) {
+            const ETriangleKind kind = WorldTriangles::ClassifyMesh( key );
+            if ( kind == ETriangleKind::Skip ) return;
+            WorldTriangles::ForEachTriangle( mesh, [&]( const XMFLOAT3& a, const XMFLOAT3& b, const XMFLOAT3& c, size_t ) {
+                if ( kind == ETriangleKind::Water ) {
+                    const XMVECTOR n = XMVector3Cross( XMVectorSubtract( XMLoadFloat3( &b ), XMLoadFloat3( &a ) ),
+                                                       XMVectorSubtract( XMLoadFloat3( &c ), XMLoadFloat3( &a ) ) );
+                    const float len = XMVectorGetX( XMVector3Length( n ) );
+                    if ( len <= 0.0f || std::abs( XMVectorGetY( n ) ) < kFlatWaterNormalY * len ) return;
                 }
-            }
-        }
+                visit( kind, a, b, c );
+            } );
+        } );
     }
 
     /** Visits every texel center inside the triangle's xz projection with its height there, plus the texels

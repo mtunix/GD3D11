@@ -38,6 +38,7 @@ struct TessVertex
 	float3 wnrm : NORMAL;
 	float2 uv   : TEXCOORD0;
 	float4 col  : TEXCOORD1;
+	float scrolls : TEXCOORD2;   // 1 = the material scrolls its texture
 };
 
 struct PatchTess
@@ -95,6 +96,8 @@ struct DS_OUTPUT
 	float3 vNormalWS		: TEXCOORD4;
 	float3 vWorldPosition	: TEXCOORD5;
 	float2 vOceanXZ			: TEXCOORD6;
+	float vScrolls			: TEXCOORD7;
+	float vRestY			: TEXCOORD8;
 	float4 vPosition		: SV_POSITION;
 };
 
@@ -104,6 +107,8 @@ DS_OUTPUT DSMain( PatchTess t, float3 bary : SV_DomainLocation, const OutputPatc
 	float3 pos = p[0].pos * bary.x + p[1].pos * bary.y + p[2].pos * bary.z;
 	DS_OUTPUT o;
 	o.vOceanXZ = pos.xz;
+	o.vRestY = pos.y;
+	o.vScrolls = p[0].scrolls;
 	float dist = length( pos - oc.Camera.xyz );
 	float4 field = OceanShoreFieldAt( pos.xz );
 	OceanSurfaceSample s = OceanEvaluateAtShore( pos.xz, dist * 0.0014f * kOceanPixelsPerEdge / OceanUnitsPerMetre, field, oc.Direction.x );

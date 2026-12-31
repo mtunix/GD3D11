@@ -64,6 +64,8 @@ public:
         UINT LightsSlot;         // StructuredBuffer<GPULight> lighting the hits (GatherRtLights)
         UINT LightCount;         // 0 = sun and sky only
         float LightGain;         // scales the point lights at off-screen hits
+        UINT RiverSlot;          // RiverField texture; RiverMapping.w = 0 without one
+        DirectX::XMFLOAT4 RiverMapping, RiverAtlas;
     };
     /** Traces the water reflections against this frame's scene (EnsureScene first). On true the two slots hold
         Water.hlsl's inputs, already in PIXEL_SHADER_RESOURCE. */

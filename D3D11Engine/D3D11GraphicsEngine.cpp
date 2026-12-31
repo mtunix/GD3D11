@@ -22,6 +22,7 @@
 #include "GSky.h"
 #include "WaterProfile.h"
 #include "ShoreField.h"
+#include "RiverField.h"
 #include "FloatingVobs.h"
 #include "GVegetationBox.h"
 #include "RenderToTextureBuffer.h"
@@ -6135,6 +6136,12 @@ void D3D11GraphicsEngine::DrawWaterSurfaces() {
             waterParams.WP_ShoreFieldMapping = shoreField->GetMapping();
             waterParams.WP_ShoreFieldState = WaterShoreFieldState( true );
         }
+        if ( RiverField* riverField = Engine::GAPI->GetRiverField() ) {
+            riverField->GetTexture()->BindToPixelShader( 12 );
+            waterParams.WP_RiverMapping = riverField->GetMapping( Engine::GAPI->GetRendererState().RendererSettings.RiverCurrent );
+            waterParams.WP_RiverAtlas = riverField->GetAtlas();
+            waterParams.WP_ShowRiver = WaterShowRiver( true );
+        }
         const MoonLightInfo moon = Engine::GAPI->GetSky()->GetMoonLight();
         waterParams.WP_MoonDir = moon.Direction;
         waterParams.WP_MoonGlint = moon.GlintVisibility;
@@ -6189,7 +6196,7 @@ void D3D11GraphicsEngine::DrawWaterSurfaces() {
         }
     }
 
-    GetContext()->PSSetShaderResources( 0, 12, s_nullSRVs );
+    GetContext()->PSSetShaderResources( 0, 13, s_nullSRVs );
 
     GetContext()->OMSetRenderTargets( 1, HDRBackBuffer->GetRenderTargetView().GetAddressOf(),
         DepthStencilBuffer->GetDepthStencilView().Get() );

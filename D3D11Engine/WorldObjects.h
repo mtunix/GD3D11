@@ -214,6 +214,10 @@ struct WorldMeshInfo : public MeshInfo {
         fallback in GetCpuVertices(). */
     std::vector<WorldVertexCPU> CpuVertices;
 
+    /** Water with a scrolling texture: the texture's velocity over the ground per triangle of Indices (world xz, units per
+        second), 0 on steep ones. Empty on every other mesh. */
+    std::vector<XMFLOAT2> WaterScroll;
+
     const std::vector<WorldVertexCPU>* GetCpuVertices() const override {
         return CpuVertices.empty() ? nullptr : &CpuVertices;
     }

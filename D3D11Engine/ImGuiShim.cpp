@@ -2419,9 +2419,12 @@ void ImGuiShim::RenderAdvancedColumn2( GothicRendererSettings& settings, GothicA
         ImGui::Checkbox( "WireframeVobs", &settings.WireframeVobs );
         // ImGui::Checkbox("Grass AlphaToCoverage", &settings.VegetationAlphaToCoverage );	
 
+        ImGui::SeparatorText( "Water##AdvancedWater" );
+        ImGui::Checkbox( "Show River Current", &settings.DebugSettings.WaterDebug.ShowRiverField );
+        ImGui::SetItemTooltip( "Paints the rivers' baked current over the water: color = direction, brightness = speed,\n"
+            "white = white water, black = calm. Needs River Current above 0." );
         if ( Engine::GraphicsEngine->GetBackendAPI() != EGraphicsEngineBackend::D3D11 ) {
-            ImGui::SeparatorText( "Water (D3D12)##AdvancedWater" );
-            ImGui::Checkbox( "Water wakes", &settings.WaterWakes );
+            ImGui::Checkbox( "Water wakes (D3D12)", &settings.WaterWakes );
             ImGui::SetItemTooltip( "Wading and swimming characters leave ripples on water and sea within ~32 m of the camera." );
         }
 

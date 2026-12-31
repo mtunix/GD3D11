@@ -6,6 +6,7 @@
 #include <shared_mutex>
 #include "WorldMeshSection.h"
 #include "ShoreField.h"
+#include "RiverField.h"
 
 /** GothicAPI's container members. Kept out of GothicAPI.h so only the TUs that touch them pay for
     instantiating these maps; include this only where the containers themselves are needed. */
@@ -24,6 +25,10 @@ struct GothicAPIState {
     /** Shoreline distance/depth field of the loaded world; null without one or before it is wanted. */
     std::unique_ptr<ShoreField> ShoreFieldData;
     bool ShoreFieldBaked = false;   // tried for this world, so a failed bake isn't retried every frame
+
+    /** The current of the loaded world's rivers; null without one or before it is wanted. */
+    std::unique_ptr<RiverField> RiverFieldData;
+    bool RiverFieldBaked = false;
 
     /** Static vobs with a WaterBob, updated once per frame; non-owning, aliases VobMap. */
     std::vector<VobInfo*> FloatingVobs;

@@ -96,6 +96,11 @@ inline float WaterShoreFieldState( bool haveField ) {
     return Engine::GAPI->GetRendererState().RendererSettings.DebugSettings.WaterDebug.ShowShoreField ? 2.0f : 1.0f;
 }
 
+/** WaterFrame::showRiver: 1 = the rivers' current painted for debugging. */
+inline float WaterShowRiver( bool haveField ) {
+    return haveField && Engine::GAPI->GetRendererState().RendererSettings.DebugSettings.WaterDebug.ShowRiverField ? 1.0f : 0.0f;
+}
+
 /** WaterFrame::shoreFoam: 0 = off, 1 = ocean only, 2 = all water. */
 inline float WaterShoreFoamMode() {
     return static_cast<float>( Engine::GAPI->GetRendererState().RendererSettings.WaterShoreFoam );

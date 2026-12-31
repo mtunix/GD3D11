@@ -1456,6 +1456,8 @@ void GothicAPI::ResetWorld() {
 State->WorldSections.clear();
     State->ShoreFieldData.reset();
     State->ShoreFieldBaked = false;
+    State->RiverFieldData.reset();
+    State->RiverFieldBaked = false;
 
     SAFE_DELETE( WrappedWorldMesh );
     GetStaticLightFarField().Reset();
@@ -1622,6 +1624,7 @@ void GothicAPI::OnGeometryLoaded( zCBspTree* tree ) {
 #endif
     BuildWorldSectionBVH();
     GetShoreField();   // bake during the load rather than on the first frame, if the coast simulation is on
+    GetRiverField();
     Logging::Inf( "Done extracting world!" );
 }
 
@@ -4443,6 +4446,15 @@ ShoreField* GothicAPI::GetShoreField() {
     return State->ShoreFieldData.get();
 }
 
+RiverField* GothicAPI::GetRiverField() {
+    if ( RendererState.RendererSettings.RiverCurrent <= 0.0f ) return nullptr;
+    if ( !State->RiverFieldBaked ) {
+        State->RiverFieldBaked = true;
+        State->RiverFieldData = RiverField::Bake( State->WorldSections );
+    }
+    return State->RiverFieldData.get();
+}
+
 /** Returns the loaded sections */
 std::map<int, std::map<int, WorldMeshSectionInfo>>& GothicAPI::GetWorldSections() {
     return State->WorldSections;
@@ -7133,6 +7145,7 @@ XRESULT GothicAPI::SaveMenuSettings( const std::string& file ) {
     WritePrivateProfileStringA( "Display", "OceanCustomTexture", float_to_string( s.OceanCustomTexture, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WaterShoreFoam", to_string_locale_independent( (int)s.WaterShoreFoam ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WaterShoreFoamStyle", to_string_locale_independent( (int)s.WaterShoreFoamStyle ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "Display", "RiverCurrent", float_to_string( s.RiverCurrent, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "WaterWakes", to_string_locale_independent( s.WaterWakes ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "GroundSnow", to_string_locale_independent( s.GroundSnow ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "Display", "RainAsSnow", to_string_locale_independent( s.RainAsSnow ? TRUE : FALSE ).c_str(), ini.c_str() );
@@ -7575,6 +7588,7 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
         s.WaterShoreFoamStyle = static_cast<GothicRendererSettings::E_WaterShoreFoamStyle>( std::clamp<INT>(
             GetPrivateProfileIntA( "Display", "WaterShoreFoamStyle", ds.WaterShoreFoamStyle, ini.c_str() ),
             GothicRendererSettings::WATER_FOAM_STYLE_SIMPLE, GothicRendererSettings::WATER_FOAM_STYLE_COAST ) );
+        s.RiverCurrent = std::clamp( GetPrivateProfileFloatA( "Display", "RiverCurrent", ds.RiverCurrent, ini ), 0.0f, 2.0f );
         s.WaterWakes = GetPrivateProfileBoolA( "Display", "WaterWakes", ds.WaterWakes, ini );
         s.GroundSnow = GetPrivateProfileBoolA( "Display", "GroundSnow", ds.GroundSnow, ini );
         s.RainAsSnow = GetPrivateProfileBoolA( "Display", "RainAsSnow", ds.RainAsSnow, ini );

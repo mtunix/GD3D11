@@ -23,6 +23,9 @@ cbuffer RtCB : register( b0 )
     float    ProjA;         float ProjB;          float FogNear;       float FogFar;
     float3   FogColor;      uint  Flags;          // FogColor is sRGB, like World.hlsl's FogCB; kFlag*
     uint     LightsIndex;   uint  LightCount;     // LightsIndex: GPULight[]
+    uint     RiverIndex;    uint  Pad;            // RiverField.cpp: the rivers' current, only read while RiverMapping.w > 0
+    float4   RiverMapping;                        // for ../include/RiverField.hlsl, as RiverAtlas
+    float4   RiverAtlas;
 };
 static const uint kFlagShadowRays = 1u, kFlagAlphaShadows = 2u, kFlagScreenReuse = 4u, kFlagTextured = 8u;
 
@@ -51,16 +54,35 @@ float3 WaterDistortion( float2 uv )
     Texture2D tex = GD_HEAP( WaveDistortionIndex );
     return tex.SampleLevel( smpWrap, uv, 0 ).xyz;
 }
+// The rivers' current, hooks of RiverField.hlsl
+float4 RiverTexel( int2 p )
+{
+    Texture2D field = GD_HEAP( RiverIndex );
+    return field.Load( int3( p, 0 ) );
+}
 #include "../include/WaterWaves.hlsl"
 
-// WaterBigDistortion (same two octaves) with the pixel's world.xz/1000 gradients, so grazing views filter along the footprint
-float3 WaterBigDistortionGrad( float2 worldTexCoord, float time, float2 ddx_w, float2 ddy_w )
+// The big waves of ShadeWater with the pixel's world.xz/1000 gradients, so grazing views filter along the footprint
+float3 WaterBigDistortionGrad( float3 worldPos, float time, float2 ddx_w, float2 ddy_w )
 {
     Texture2D tex = GD_HEAP( WaveDistortionIndex );
-    const float2 m2 = float2( -1, 0.7 );
-    float3 d = tex.SampleGrad( smpAniso, worldTexCoord * DIST_BIG_SCALE + time * DIST_BIG_SPEED, ddx_w * DIST_BIG_SCALE, ddy_w * DIST_BIG_SCALE ).xyz * 2 - 1;
-    d += tex.SampleGrad( smpAniso, worldTexCoord * m2 * DIST_BIG_SCALE + time * DIST_BIG_SPEED * 1.2, ddx_w * m2 * DIST_BIG_SCALE, ddy_w * m2 * DIST_BIG_SCALE ).xyz * 2 - 1;
-    return d * 0.5f;
+    const float2 worldTexCoord = worldPos.xz / 1000.0f;
+    const float2 dx = ddx_w * DIST_BIG_SCALE;
+    const float2 dy = ddy_w * DIST_BIG_SCALE;
+    const WaterDrift drift = WaterDriftAt( WaterRiverAt( worldPos ), worldPos.xz, time );
+    float3 still = float3( 0.0f, 0.0f, 0.0f );
+    float3 river = float3( 0.0f, 0.0f, 0.0f );
+    [branch] if ( drift.share < 1.0f )
+    {
+        const float2 m2 = float2( -1, 0.7 );
+        still = tex.SampleGrad( smpAniso, worldTexCoord * DIST_BIG_SCALE + time * DIST_BIG_SPEED, dx, dy ).xyz * 2 - 1;
+        still += tex.SampleGrad( smpAniso, worldTexCoord * m2 * DIST_BIG_SCALE + time * DIST_BIG_SPEED * 1.2, dx * m2, dy * m2 ).xyz * 2 - 1;
+        still *= 0.5f;
+    }
+    [branch] if ( drift.share > 0.0f )
+        river = WaterDriftMix( drift, tex.SampleGrad( smpAniso, WaterDriftUV0( drift, worldTexCoord, DIST_BIG_SCALE ), dx, dy ).xyz * 2 - 1,
+                                      tex.SampleGrad( smpAniso, WaterDriftUV1( drift, worldTexCoord, DIST_BIG_SCALE ), dx, dy ).xyz * 2 - 1 );
+    return lerp( still, river, drift.share );
 }
 
 // World-plane (y = relPos.y) camera-relative hit of the view ray through a pixel; the slope is clamped near the horizon
@@ -271,7 +293,7 @@ bool TraceSample( int2 px, uint sampleIndex, float2 subPixel, inout float4 color
     float2 gx = clamp( PlaneHitXZ( uv + float2( InvFullSize.x, 0.0 ), raw, relPos.y ) - hit0, -4000.0, 4000.0 );
     float2 gy = clamp( PlaneHitXZ( uv + float2( 0.0, InvFullSize.y ), raw, relPos.y ) - hit0, -4000.0, 4000.0 );
 
-    float3 waves = WaterWaveNormal( WaterBigDistortionGrad( worldPos.xz / 1000.0f, Time, gx / 1000.0f, gy / 1000.0f ) );
+    float3 waves = WaterWaveNormal( WaterBigDistortionGrad( worldPos, Time, gx / 1000.0f, gy / 1000.0f ) );
     float3 dir = WaterGeometryReflectionDir( viewDir, waves, viewDistance );
     // Rays the waves push below half the flat reflection's elevation blend back toward it; grazing flat reflections are legit
     float3 flatDir = reflect( viewDir, WATER_UP );

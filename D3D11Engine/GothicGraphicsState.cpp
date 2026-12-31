@@ -104,6 +104,7 @@ static void ApplyGraphicsPresets( GothicRendererSettings& s ) {
         s.WindQuality = GothicRendererSettings::EWindQuality::WIND_QUALITY_NONE;
         s.HeroAffectsObjects = 0;
         s.SoftAlphaEdges = false;
+        s.RiverCurrent = preset == GothicRendererSettings::GRAPHICS_VERY_LOW ? 0.0f : 1.0f;
 
         s.EnableGodRays = false;
     }
@@ -135,6 +136,7 @@ static void ApplyGraphicsPresets( GothicRendererSettings& s ) {
         s.WindQuality = GothicRendererSettings::EWindQuality::WIND_QUALITY_NONE;
         s.HeroAffectsObjects = 1;
         s.SoftAlphaEdges = false;
+        s.RiverCurrent = 1.0f;
 
         s.EnableGodRays = true;
     }
@@ -166,6 +168,7 @@ static void ApplyGraphicsPresets( GothicRendererSettings& s ) {
         s.WindQuality = GothicRendererSettings::EWindQuality::WIND_QUALITY_ADVANCED;
         s.HeroAffectsObjects = 1;
         s.SoftAlphaEdges = true;
+        s.RiverCurrent = 1.0f;
 
         s.EnableGodRays = true;
     }
@@ -197,6 +200,7 @@ static void ApplyGraphicsPresets( GothicRendererSettings& s ) {
         s.WindQuality = GothicRendererSettings::EWindQuality::WIND_QUALITY_ADVANCED;
         s.HeroAffectsObjects = 1;
         s.SoftAlphaEdges = true;
+        s.RiverCurrent = 1.0f;
 
         s.EnableGodRays = true;
     }

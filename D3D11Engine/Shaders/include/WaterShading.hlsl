@@ -5,7 +5,7 @@
 // The includer defines: WaterSceneRawDepth, WaterSceneRawDepthTexel, WaterSurfaceRawDepth, WaterLinearDepth, WaterWorldToView,
 // WaterWorldDirToView, WaterViewToClip, WaterSceneColor, WaterDistortion, WaterDiffuse, WaterCube, WaterSunGlintColor, WaterSSREnabled,
 // WaterTraceSSR, WaterScatterGround, WaterLowClouds, WaterSkyAverage and WaterShoreField, plus the Atmosphere constants
-// (AC_LightPos, AC_RainFXWeight).
+// (AC_LightPos, AC_RainFXWeight) and what RiverField.hlsl asks for.
 
 #include "WaterWaves.hlsl"
 #include "WaterSurf.hlsl"
@@ -485,6 +485,29 @@ WaterFoamSample WaterFoamCover( float2 p, float amount, float time, float footpr
     return foam;
 }
 
+WaterFoamSample WaterFoamMix( WaterFoamSample a, WaterFoamSample b, float t )
+{
+    a.opacity = lerp( a.opacity, b.opacity, t );
+    a.thickness = lerp( a.thickness, b.thickness, t );
+    a.slope = lerp( a.slope, b.slope, t );
+    a.rim = lerp( a.rim, b.rim, t );
+    return a;
+}
+
+// Noise drawn out along the current
+float WaterStreakNoise( float2 p, float2 along, float cell )
+{
+    float2 step = along * cell * 0.8f;
+    return ( WaterFoamNoise( ( p - step ) / cell ) + WaterFoamNoise( p / cell ) + WaterFoamNoise( ( p + step ) / cell ) ) / 3.0f;
+}
+
+// Foam of a river at a point of the drifting pattern; tongue = how much smooth dark water stands in the rapids here
+float WaterRiverFoamAmount( float2 p, float2 along, float white, float tongue )
+{
+    float rafts = WaterFoamNoise( p / 310.0f ) * 0.5f + WaterStreakNoise( p + 541.0f, along, 85.0f ) * 0.5f;
+    return min( saturate( white * 1.2f - ( 1.0f - rafts ) * lerp( 0.75f, 0.60f, white ) - tongue * 0.55f * white ), 0.88f );
+}
+
 // Foam amount without a shoreline field: bands that run up the shore, from the depth under the pixel alone.
 // isolated = a shallow spot in deep water, which keeps only its waterline.
 float WaterBandFoamAmount( float2 posXZ, float depth, float time, bool isOcean, float isolated )
@@ -596,6 +619,8 @@ struct WaterPixel
     float2 restXZ;            // undisplaced world xz, where the domain shader read the shore swell
     float3 light;             // compiled light of an indoor world, white elsewhere (WaterVertexLight)
     float2 rippleSlope;       // d height / d world xz of the wake ripples (D3D12 WaterRipples.hlsl); 0 = none (D3D11)
+    WaterRiver river;         // the baked current here (RiverField.hlsl), 0 without one
+    float  scrolls;           // 1 = the material scrolls its texture by itself
 };
 
 struct WaterFrame
@@ -617,6 +642,7 @@ struct WaterFrame
     float  shoreFieldState;   // 0 = no shoreline field, 1 = field, 2 = field painted for debugging
     float  swellHeight;       // crest-to-trough height of the shore swell, world units
     float  swellPhase;        // the ocean swell's clock in cycles (OceanFFT::Surface::SwellPhase)
+    float  showRiver;         // 1 = the rivers' current painted for debugging
 };
 
 // Everything the shore foam needs once the water color is known. active = 0: no foam on this pixel.
@@ -671,13 +697,33 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
     distortionSmall *= 0.5f;
     float3 distortionBig = WaterBigDistortion( worldTexCoord, fr.time );
 
+    // On a river the current carries the waves, with finer ripples on top the faster it runs
+    WaterDrift drift = WaterDriftAt( px.river, px.worldPos.xz, fr.time );
+    [branch] if ( drift.share > 0.0f )
+    {
+        float3 riverSmall = WaterDriftWaves( drift, worldTexCoord, DIST_SMALL_SCALE );
+        riverSmall.xy += WaterDriftWaves( drift, worldTexCoord, DIST_RIPPLE_SCALE ).xy * ( drift.chop - 0.7f ) * 0.5f;
+        distortionSmall = lerp( distortionSmall, riverSmall, drift.share );
+        distortionBig = lerp( distortionBig, WaterDriftWaves( drift, worldTexCoord, DIST_BIG_SCALE ), drift.share );
+    }
+
     // Refraction grows with the water in front of the scene, so a swimmer just below the surface stays put
     float straightGap = max( depth - px.surfaceViewZ, 0.0f );
     float2 distUV = px.screenUV + ( distortionSmall.xy + distortionBig.xy ) * DIST_SMALL_AMOUNT * saturate( straightGap / 150.0f );
     bool ripplesOn = any( px.rippleSlope != 0.0f );
     [branch] if ( ripplesOn )
         distUV += px.rippleSlope * WATER_RIPPLE_REFRACTION * saturate( straightGap / 150.0f );
-    float3 diffuse = WaterDiffuse( px.texcoord + distortionSmall.xy * DIST_SMALL_AMOUNT * 0.5f ) * px.light;
+    float2 diffuseWobble = distortionSmall.xy * DIST_SMALL_AMOUNT * 0.5f;
+    float3 diffuse = WaterDiffuse( px.texcoord + diffuseWobble );
+    // The current also carries the water's texture, unless its material scrolls by itself
+    [branch] if ( drift.share > 0.0f && px.scrolls < 0.5f )
+    {
+        float2 riverUV = worldTexCoord * RIVER_TEXTURE_SCALE + diffuseWobble;
+        float3 riverDiffuse = WaterDiffuse( riverUV - drift.back0 * ( RIVER_TEXTURE_SCALE / 1000.0f ) + drift.jump0 ) * drift.weight0
+                            + WaterDiffuse( riverUV - drift.back1 * ( RIVER_TEXTURE_SCALE / 1000.0f ) + drift.jump1 ) * drift.weight1;
+        diffuse = lerp( diffuse, riverDiffuse, drift.share );
+    }
+    diffuse *= px.light;
 
     // Pulled back where the distorted texel crosses a silhouette: in front of the water, much shallower (onto a
     // swimmer) or much deeper (off a swimmer onto the floor, which would show through un-tinted)
@@ -728,10 +774,11 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
     float3 smallDy = ddy( wavesSmall );
     float smallVariance = dot( smallDx, smallDx ) + dot( smallDy, smallDy );
 
-    // The shore-field debug view replaces the whole result and its condition is uniform: leave here instead of
+    // The debug views replace the whole result and their conditions are uniform: leave here instead of
     // carrying coast and surf to the end.
-    [branch] if ( fr.shoreFieldState > 1.5f && topSide > 0.5f )
-        return max( WaterShoreFieldDebug( coast, surf ), 0.0f );
+    bool paintShore = fr.shoreFieldState > 1.5f && topSide > 0.5f;
+    [branch] if ( paintShore || fr.showRiver > 0.5f )
+        return max( paintShore ? WaterShoreFieldDebug( coast, surf ) : WaterRiverDebug( px.river ), 0.0f );
 
     float3 scene = WaterSceneColor( distUV );
     float deepness = kPow4( 1.0f - shallowDepth );
@@ -753,6 +800,8 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
         shoreException = WaterShoreProbeException( px.worldPos, fr.cameraPos );
     float isolatedShallow = shoreException * ( 1.0f - step( WATER_DEEP_WATER_DEPTH, rayFloorDepth ) );   // reef, swimmer
     float2 shore = isOcean ? OceanShore( column, columnDeriv ) : LegacyShore( column, columnDeriv, colorColumn, colorColumnDeriv );
+    // A brook a hand deep still mirrors the sky: running water shows almost up to its edge
+    shore = max( shore, float2( 0.85f, 0.55f ) * drift.share * smoothstep( 2.0f, float2( 16.0f, 60.0f ), column ) );
     shore = lerp( shore, 1.0f, max( max( shoreException, waterfallMask ), cameraBelow ) );
 
     // Shore foam goes over everything: it is rough and opaque, so it hides reflections and glints. Its layer is
@@ -765,6 +814,10 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
     float rayFloorRun = straightColumn * length( viewDirection.xz );
     bool plumbUseful = straightColumn < 5900.0f && rayFloorDepth - 1.5f * rayFloorRun < foamMaxDepth;
     bool nearShore = fieldOn ? ( coast.distance < ( isOcean ? 2600.0f : 600.0f ) || coast.depth < foamMaxDepth * 2.0f ) : plumbUseful;
+    // White water of rapids and below falls, on the same foam layer
+    float riverFoam = px.river.white * drift.share;
+    float riverFoamFade = riverFoam > 0.02f ? topSide * flatness
+        * ( 1.0f - smoothstep( WATER_FOAM_FADE_DISTANCE * 0.55f, WATER_FOAM_FADE_DISTANCE, px.surfaceViewDistance ) ) : 0.0f;
     // Whitecaps of the simulated sea ride the same foam layer as the surf
     bool shoreFoamCase = foamFade > 0.001f && nearShore;
     float whitecap = 0.0f;
@@ -774,9 +827,9 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
         whitecapFade = flatness * ( 1.0f - smoothstep( WATER_FOAM_FADE_DISTANCE * 0.55f, WATER_FOAM_FADE_DISTANCE, px.surfaceViewDistance ) );
         whitecap = px.oceanFoam;
     }
-    [branch] if ( shoreFoamCase || ( whitecap > 0.01f && whitecapFade > 0.001f ) )
+    [branch] if ( shoreFoamCase || ( whitecap > 0.01f && whitecapFade > 0.001f ) || riverFoamFade > 0.001f )
     {
-        float foamFadeUsed = max( shoreFoamCase ? foamFade : 0.0f, whitecapFade );
+        float foamFadeUsed = max( max( shoreFoamCase ? foamFade : 0.0f, whitecapFade ), riverFoamFade );
         // Depth under the pixel: the plumb line finds the waterline exactly where it sees the floor. Otherwise the
         // view ray's floor (exact looking straight down; steep banks have no shallows, so its run stands in) or
         // the baked depth.
@@ -802,7 +855,28 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
             }
         }
         amount = max( amount * ( shoreFoamCase ? 1.0f : 0.0f ), whitecap * whitecapFade / max( foamFadeUsed, 0.001f ) );
-        WaterFoamSample foam = WaterFoamCover( foamXZ, amount, fr.time, footprint, isOcean );
+        WaterFoamSample foam = (WaterFoamSample)0;
+        [branch] if ( drift.share < 1.0f )
+            foam = WaterFoamCover( foamXZ, amount, fr.time, footprint, isOcean );
+        [branch] if ( drift.share > 0.0f )
+        {
+            // The current carries the foam too: in rafts with open water between them, denser the whiter the water
+            float2 foam0 = foamXZ - drift.back0 + drift.jump0 * 4000.0f;
+            float2 foam1 = foamXZ - drift.back1 + drift.jump1 * 4000.0f;
+            // The bed shapes the rapids: tongues of dark water stand still while the foam rushes past
+            float2 along = normalize( px.river.velocity );
+            float tongue = smoothstep( 0.45f, 0.68f, WaterStreakNoise( px.worldPos.xz, along, 210.0f ) )
+                         * smoothstep( 120.0f, 320.0f, length( px.river.velocity ) );
+            float river0 = WaterRiverFoamAmount( foam0, along, px.river.white, tongue );
+            float river1 = WaterRiverFoamAmount( foam1, along, px.river.white, tongue );
+            WaterFoamSample carried = WaterFoamMix( WaterFoamCover( foam0, max( amount, river0 ), fr.time, footprint, isOcean ),
+                                                    WaterFoamCover( foam1, max( amount, river1 ), fr.time, footprint, isOcean ), drift.weight1 );
+            aeration = max( aeration, riverFoam * riverFoam );
+            // Where hardly any foam is left it is a thin film, not a few bright flecks
+            float film = lerp( 0.25f, 1.0f, saturate( lerp( river0, river1, drift.weight1 ) * 2.2f ) );
+            carried.opacity *= max( film, smoothstep( 0.0f, 0.05f, amount ) );
+            foam = WaterFoamMix( foam, carried, drift.share );
+        }
 
         float3 foamNormal = normalize( float3( -foam.slope.x * WATER_FOAM_BUMP, 1.0f, -foam.slope.y * WATER_FOAM_BUMP ) );
         float3 sunDir = normalize( AC_LightPos.xyz );
@@ -862,6 +936,7 @@ float3 ShadeWater( WaterPixel px, WaterFrame fr )
     }
     float2 skyEdge = saturate( abs( skyUV - 0.5f ) * 2.0f );
     float skyMarchWeight = skyValid * ( 1.0f - smoothstep( 0.78f, 1.0f, max( skyEdge.x, skyEdge.y ) ) );
+    skyMarchWeight *= 1.0f - 0.6f * riverFoam;   // churned water doesn't mirror single gaps of sky
     skyReflection = lerp( skyFill, skyReflection, skyMarchWeight );
     float skyWeight = ssrOn * hemi;
     float skyConfidence = saturate( skyWeight * lerp( 0.90f, 0.80f, rain ) );

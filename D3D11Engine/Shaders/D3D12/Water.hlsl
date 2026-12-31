@@ -90,7 +90,10 @@ cbuffer WaterCB : register(b2)
 
     uint   SsprIndex;            // planar mirror (Sspr.hlsl): premultiplied mipped color, height at +1; 0xFFFFFFFF = none
     float  SsprPlaneY;           // the water plane it mirrors across
-    uint2  SsprPad;
+    uint   RiverIndex;           // RiverField.cpp: the rivers' current, only read while RiverMapping.w > 0
+    float  ShowRiver;            // 1 = debug paint of the current
+    float4 RiverMapping;         // for ../include/RiverField.hlsl, as RiverAtlas
+    float4 RiverAtlas;
 };
 
 #define WATER_FIELDS_BATCH( F, S ) F( S, uint, IsOcean )   // per texture batch: NW_WATER_LAKE*, pushed (include/RootLayout_Passes.hlsli)
@@ -130,7 +133,9 @@ struct VS_OUT
     float3 light   : TEXCOORD2;   // WaterVertexLight
     float3 wnrm    : TEXCOORD3;   // geometric world normal — waterfall detection only
     float3 wpos    : TEXCOORD4;
-    float2 oxz     : TEXCOORD5;   // undisplaced world xz (simulated ocean only; the FFT is sampled there)
+    float2 oxz     : TEXCOORD5;   // undisplaced world xz (the FFT and the rivers' current are sampled there)
+    float  scrolls : TEXCOORD6;   // 1 = the material scrolls its texture
+    float  restY   : TEXCOORD7;   // undisplaced world y
 };
 
 VS_OUT VSMain( VS_ENTRY_IN e )
@@ -151,6 +156,8 @@ VS_OUT VSMain( VS_ENTRY_IN e )
     o.vz.x = mul( float4( pos, 1.0 ), RI_View ).z;
     o.vz.y = length( mul( float4( pos, 1.0 ), RI_View ) );
     o.oxz = i.pos.xz;
+    o.scrolls = any( i.scroll != 0.0f ) ? 1.0f : 0.0f;
+    o.restY = i.pos.y;
     return o;
 }
 
@@ -444,6 +451,13 @@ float4 WaterShoreField( float2 xz )
     return field.SampleLevel( smpClamp, uv, 0 );
 }
 
+// The rivers' current, hooks of ../include/RiverField.hlsl
+float4 RiverTexel( int2 p )
+{
+    Texture2D field = GD_HEAP( RiverIndex );
+    return field.Load( int3( p, 0 ) );
+}
+
 // ---- simulated ocean (OceanSurface.hlsl): the tessellated sea samples the FFT cascades --------------------------------------
 #define OceanTexels OceanParams.x
 #define OceanUnitsPerMetre OceanParams.y
@@ -575,6 +589,8 @@ float4 PSMain( VS_OUT Input ) : SV_TARGET
     px.oceanActive = 0.0f;
     px.restXZ = Input.oxz;
     px.light = Input.light;
+    px.river = WaterRiverAt( float3( Input.oxz.x, Input.restY, Input.oxz.y ) );
+    px.scrolls = Input.scrolls;
     px.rippleSlope = WaterRippleSlope( Input.wpos.xz, max( fwidth( Input.wpos.x ), fwidth( Input.wpos.z ) ) );
     float2 oceanFootprint = abs( ddx( Input.oxz ) ) + abs( ddy( Input.oxz ) );
     [branch] if ( IsOcean != 0 && OceanDispIndex != 0xFFFFFFFFu )
@@ -603,6 +619,7 @@ float4 PSMain( VS_OUT Input ) : SV_TARGET
     fr.shoreFieldState = ShoreFieldIndex != 0xFFFFFFFFu ? ShoreFieldState : 0.0f;
     fr.swellHeight = OceanDirection.y;
     fr.swellPhase = OceanDirection.z;
+    fr.showRiver = ShowRiver;
 
     // Opaque write: the see-through look is composited from the scene copy, exactly like D3D11
     return float4( WaterToLinear( ShadeWater( px, fr ) ), 1.0f );
@@ -617,6 +634,7 @@ struct TessVertex
     float3 wnrm : NORMAL;
     float2 uv   : TEXCOORD0;
     float4 col  : TEXCOORD1;
+    float scrolls : TEXCOORD2;   // 1 = the material scrolls its texture
 };
 
 TessVertex VSOcean( VS_ENTRY_IN e )
@@ -629,6 +647,7 @@ TessVertex VSOcean( VS_ENTRY_IN e )
     ani -= floor( ani );
     o.uv = i.uv + ani;
     o.col = i.col;
+    o.scrolls = any( i.scroll != 0.0f ) ? 1.0f : 0.0f;
     return o;
 }
 
@@ -684,6 +703,8 @@ VS_OUT DSOcean( PatchTess t, float3 bary : SV_DomainLocation, const OutputPatch<
     float3 pos = p[0].pos * bary.x + p[1].pos * bary.y + p[2].pos * bary.z;
     VS_OUT o;
     o.oxz = pos.xz;
+    o.restY = pos.y;
+    o.scrolls = p[0].scrolls;
     float dist = length( pos - RI_CameraPosition );
     float4 field = WaterShoreField( pos.xz );
     OceanSurfaceSample s = OceanAt( pos.xz, dist * 0.0014f * kOceanPixelsPerEdge / OceanUnitsPerMetre, field );
@@ -759,6 +780,8 @@ VS_OUT DSWater( PatchTess t, float3 bary : SV_DomainLocation, const OutputPatch<
     [branch] if ( col.z > 0.0f ) pos += WaterGerstnerOffset( rest, col, RI_TotalTime );
     VS_OUT o;
     o.oxz = rest.xz;
+    o.restY = rest.y;
+    o.scrolls = p[0].scrolls;
     o.clip = mul( float4( pos, 1.0 ), ViewProj );
     o.uv = p[0].uv * bary.x + p[1].uv * bary.y + p[2].uv * bary.z;
     o.light = WaterVertexLight( p[0].col ) * bary.x + WaterVertexLight( p[1].col ) * bary.y + WaterVertexLight( p[2].col ) * bary.z;

@@ -106,6 +106,7 @@ copy /y "$(OutDir)$(TargetName).pdb" "$(G1_SYSTEM_PATH)\$(TargetName).pdb"
     <ClCompile Include="Fixes\EnterWorldWait.cpp" />
     <ClCompile Include="Fixes\RemoveVobFromLeafs.cpp" />
     <ClCompile Include="Fixes\RayPolyIntersectionSSE.cpp" />
+    <ClCompile Include="Fixes\MeshRaySSE.cpp" />
     <ClCompile Include="Fixes\FloorCeilSSE.cpp" />
     <ClCompile Include="Fixes\UnpackQuatSSE.cpp" />
     <ClCompile Include="Fixes\NameLookup.cpp" />

@@ -22,6 +22,7 @@ namespace Gdx::Fixes {
     extern const FixDef EnterWorldWait;
     extern const FixDef RemoveVobFromLeafs;
     extern const FixDef RayPolyIntersectionSSE;
+    extern const FixDef MeshRaySSE;
     extern const FixDef ReleaseVobLightRefsOnce;
     extern const FixDef FloorCeilSSE;
     extern const FixDef UnpackQuatSSE;

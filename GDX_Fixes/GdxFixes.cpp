@@ -31,6 +31,7 @@ namespace {
         &Fixes::EnterWorldWait,
         &Fixes::RemoveVobFromLeafs,
         &Fixes::RayPolyIntersectionSSE,
+        &Fixes::MeshRaySSE,
         &Fixes::ReleaseVobLightRefsOnce,
         &Fixes::FloorCeilSSE,
         &Fixes::UnpackQuatSSE,

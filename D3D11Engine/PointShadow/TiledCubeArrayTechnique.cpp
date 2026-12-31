@@ -140,6 +140,7 @@ XRESULT TiledCubeArrayTechnique::OnActivate() {
     cfg.MaxStaticSlots = MAX_STATIC_SHADOW_CUBEMAPS;
     cfg.MaxDynamicSlots = MAX_DYN_SHADOW_CUBEMAPS;
     m_Slots.Configure( cfg );
+    m_SlotHolders.reserve( MAX_STATIC_SHADOW_CUBEMAPS );
     return XR_SUCCESS;
 }
 
@@ -166,59 +167,76 @@ void TiledCubeArrayTechnique::OnLightVobRemoved( const zCVob* lightVob ) {
 }
 
 void TiledCubeArrayTechnique::ReconcileSlots() {
-    // The WHOLE light map, not just this frame's candidates: a light whose slot was handed to somebody else
-    // must let go of its end of it, and it can be anywhere at all when that happens.
-    for ( auto& it : Engine::GAPI->GetVobLightMap() ) {
-        VobLightInfo* light = it.second;
-        if ( !light || !light->Vob ) continue;
-        D3D11PointLight* pl = light->LightShadowBuffers
-            ? dynamic_cast<D3D11PointLight*>( light->LightShadowBuffers.get() ) : nullptr;
-        if ( !pl ) continue;
-        pl->EnsureState();
-        TiledCubeLightState* state = pl->AsTiled();
-        if ( !state ) continue;
+    // Whoever held a slot last frame first: such a light can be anywhere in the world when it loses it. One that
+    // died took its state along, and a new light at the same address holds nothing yet.
+    const auto& lightMap = Engine::GAPI->GetVobLightMap();
+    std::erase_if( m_SlotHolders, [&]( uint64_t key ) {
+        const auto it = lightMap.find( reinterpret_cast<zCVobLight*>( static_cast<uintptr_t>( key ) ) );
+        return it == lightMap.end() || !it->second || !ReconcileLight( *it->second );
+    } );
 
-        const uint64_t key = reinterpret_cast<uint64_t>( light->Vob );
-        const int staticSlot = m_Slots.FindStaticSlotOf( key );
-        if ( staticSlot < 0 ) {
+    // Then this frame's owners. Select leaves no slot with a light that has no assignment.
+    for ( const PointLightSlotSelector::Assignment& a : m_Slots.GetAssignments() ) {
+        if ( !a.light || !a.light->Vob || HoldsSlot( *a.light ) ) continue;
+        if ( ReconcileLight( *a.light ) ) m_SlotHolders.push_back( a.key );
+    }
+}
+
+bool TiledCubeArrayTechnique::HoldsSlot( const VobLightInfo& light ) {
+    const auto* pl = static_cast<const D3D11PointLight*>( light.LightShadowBuffers.get() );
+    const TiledCubeLightState* state = pl ? pl->AsTiled() : nullptr;
+    return state && state->GetStaticSlot() >= 0;
+}
+
+bool TiledCubeArrayTechnique::ReconcileLight( VobLightInfo& light ) {
+    // D3D11PointLight is the only class derived from BaseShadowedPointLight.
+    auto* pl = static_cast<D3D11PointLight*>( light.LightShadowBuffers.get() );
+    if ( !pl || !light.Vob ) return false;
+    pl->EnsureState();
+    TiledCubeLightState* state = pl->AsTiled();
+    if ( !state ) return false;
+
+    const uint64_t key = reinterpret_cast<uint64_t>( light.Vob );
+    const int staticSlot = m_Slots.FindStaticSlotOf( key );
+    if ( staticSlot < 0 ) {
+        state->ClearDynSlot();
+        state->ClearStaticSlot();
+        return false;
+    }
+
+    if ( state->GetStaticSlot() != staticSlot ) {
+        RenderToDepthStencilBuffer* target = m_Tiled.ClaimStaticSlot( staticSlot );
+        static bool s_staticClaimReported = false;
+        if ( !LightingLog::RequireOnce( target, s_staticClaimReported, std::format(
+            "Point-light static cube slot {} (the array could not be created; the light renders unshadowed)",
+            staticSlot ) ) ) {
+            // Give the slot back rather than hold it out of the pool.
+            m_Slots.ReleaseFor( key );
             state->ClearDynSlot();
             state->ClearStaticSlot();
-            continue;
+            return false;
         }
+        state->ClearStaticSlot();
+        state->SetStaticSlot( staticSlot, target, &m_Slots );
+        pl->SetCurrentResolution( STATIC_SHADOW_CUBE_SIZE );
+    }
 
-        if ( state->GetStaticSlot() != staticSlot ) {
-            RenderToDepthStencilBuffer* target = m_Tiled.ClaimStaticSlot( staticSlot );
-            static bool s_staticClaimReported = false;
-            if ( !LightingLog::RequireOnce( target, s_staticClaimReported, std::format(
-                "Point-light static cube slot {} (the array could not be created; the light renders unshadowed)",
-                staticSlot ) ) ) {
-                // Give the slot back rather than hold it out of the pool.
-                m_Slots.ReleaseFor( key );
-                state->ClearDynSlot();
-                state->ClearStaticSlot();
-                continue;
-            }
-            state->ClearStaticSlot();
-            state->SetStaticSlot( staticSlot, target, &m_Slots );
-            pl->SetCurrentResolution( STATIC_SHADOW_CUBE_SIZE );
-        }
-
-        const int dynSlot = m_Slots.FindDynSlotOf( key );
-        if ( dynSlot < 0 ) {
+    const int dynSlot = m_Slots.FindDynSlotOf( key );
+    if ( dynSlot < 0 ) {
+        state->ClearDynSlot();
+    } else if ( state->GetDynSlot() != dynSlot ) {
+        RenderToDepthStencilBuffer* dynTarget = m_Tiled.ClaimDynSlot( dynSlot );
+        static bool s_dynClaimReported = false;
+        if ( LightingLog::RequireOnce( dynTarget, s_dynClaimReported, std::format(
+            "Point-light dynamic overlay slot {} (the light keeps its static cube only)", dynSlot ) ) ) {
+            state->SetDynSlot( dynSlot, dynTarget );
+        } else {
+            // No overlay array (creation declined): the light keeps its static cube and nothing else.
+            m_Slots.ReleaseDynamicFor( key );
             state->ClearDynSlot();
-        } else if ( state->GetDynSlot() != dynSlot ) {
-            RenderToDepthStencilBuffer* dynTarget = m_Tiled.ClaimDynSlot( dynSlot );
-            static bool s_dynClaimReported = false;
-            if ( LightingLog::RequireOnce( dynTarget, s_dynClaimReported, std::format(
-                "Point-light dynamic overlay slot {} (the light keeps its static cube only)", dynSlot ) ) ) {
-                state->SetDynSlot( dynSlot, dynTarget );
-            } else {
-                // No overlay array (creation declined): the light keeps its static cube and nothing else.
-                m_Slots.ReleaseDynamicFor( key );
-                state->ClearDynSlot();
-            }
         }
     }
+    return true;
 }
 
 XRESULT TiledCubeArrayTechnique::DrawShadows( std::vector<VobLightInfo*>& lights ) {
@@ -254,7 +272,7 @@ XRESULT TiledCubeArrayTechnique::DrawShadows( std::vector<VobLightInfo*>& lights
         }
         // The quantized, grow-only cube range the selector decided this bake with, folded in before the
         // render so the projection and the shader's depth compare use the same far plane.
-        if ( auto* pl = dynamic_cast<D3D11PointLight*>( light->LightShadowBuffers.get() ) )
+        if ( auto* pl = static_cast<D3D11PointLight*>( light->LightShadowBuffers.get() ) )
             pl->SetShadowRange( a.range );
     }
     ReconcileSlots();

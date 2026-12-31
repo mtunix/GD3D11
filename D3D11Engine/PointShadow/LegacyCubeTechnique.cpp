@@ -281,13 +281,11 @@ XRESULT LegacyCubeTechnique::DrawShadows( std::vector<VobLightInfo*>& lights ) {
     constexpr int kPointLightSlotRetentionFrames = 120;
     for ( auto& it : Engine::GAPI->GetVobLightMap() ) {
         if ( !it.second->LightShadowBuffers ) continue;
-        if ( D3D11PointLight* pl = dynamic_cast<D3D11PointLight*>( it.second->LightShadowBuffers.get() ) ) {
-            LegacyCubeLightState* state = pl->AsLegacy();
-            if ( !state ) continue;
-            const bool visible = it.second->Vob->IsEnabled() && it.second->VisibleInFrame;
-            if ( state->NoteAbsence( visible, kPointLightSlotRetentionFrames ) ) {
-                state->ReleaseResources();
-            }
+        LegacyCubeLightState* state = static_cast<D3D11PointLight*>( it.second->LightShadowBuffers.get() )->AsLegacy();
+        if ( !state ) continue;
+        const bool visible = it.second->Vob->IsEnabled() && it.second->VisibleInFrame;
+        if ( state->NoteAbsence( visible, kPointLightSlotRetentionFrames ) ) {
+            state->ReleaseResources();
         }
     }
 
@@ -356,7 +354,7 @@ XRESULT LegacyCubeTechnique::DrawShadows( std::vector<VobLightInfo*>& lights ) {
             light->LightShadowBuffers.reset( bpl );
         }
 
-        D3D11PointLight* pl = dynamic_cast<D3D11PointLight*>( light->LightShadowBuffers.get() );
+        D3D11PointLight* pl = static_cast<D3D11PointLight*>( light->LightShadowBuffers.get() );
         if ( !pl ) continue;
         pl->EnsureState();
         LegacyCubeLightState* state = pl->AsLegacy();

@@ -78,14 +78,18 @@ public:
     std::unique_ptr<IPointShadowLightState> CreateLightState( D3D11PointLight& light ) override;
 
 private:
-    /** Makes every light's slot agree with the selector. Walks the whole light map, not this frame's
-        visible set: a light whose slot was handed to somebody else must let go of its end of it, and it
-        can be anywhere at all when that happens. */
+    /** Makes every light's slot agree with the selector: the lights that held one after the last call, then this
+        frame's assignments. No other light has a slot on either side. */
     void ReconcileSlots();
+    /** One light's half of that; false when it ends up without a slot. */
+    bool ReconcileLight( VobLightInfo& light );
+    static bool HoldsSlot( const VobLightInfo& light );
 
     D3D11TiledDeferredShading& m_Tiled;
     PointLightSlotSelector& m_Slots;
     PointShadowTechniqueInfo m_Info{};
     // This frame's dome sweep. Kept across frames so its capacity is reused (32-bit address-space rule).
     std::vector<PointLightSlotSelector::Candidate> m_Candidates;
+    // Selector keys of the lights holding a static slot (an overlay needs one). Looked up, never dereferenced.
+    std::vector<uint64_t> m_SlotHolders;
 };

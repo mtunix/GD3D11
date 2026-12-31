@@ -22,10 +22,79 @@
 #include "D3D12RenderGraph.h"
 #include "../Engine.h"
 #include "../GothicAPI.h"
+#include "../GSky.h"
+#include "../WaterProfile.h"
 #include <memory>
 
 using Microsoft::WRL::ComPtr;
 #include "D3D12EngineCommon.h"
+
+namespace {
+    float Luma( const XMFLOAT3& c ) { return c.x * 0.2126f + c.y * 0.7152f + c.z * 0.0722f; }
+
+    /** Multiplies c by tint and restores its brightness. */
+    XMFLOAT3 TintKeepingLuma( const XMFLOAT3& c, const XMFLOAT3& tint ) {
+        const XMFLOAT3 t( c.x * tint.x, c.y * tint.y, c.z * tint.z );
+        const float scale = Luma( c ) / std::max( Luma( t ), 1e-6f );
+        return XMFLOAT3( t.x * scale, t.y * scale, t.z * scale );
+    }
+
+    /** Hue of the light the dome sends into the water, relative to a clear noon in Khorinis (= white). */
+    XMFLOAT3 SkyLightTint( GSky& sky ) {
+        const float g = sky.GetAtmosphereCB().AC_g;
+        const float mieG = std::copysign( std::min( std::fabs( g ), GSky::kHazeMieG ), g );
+        XMVECTOR sum = XMVectorZero();
+        constexpr int kAround = 6;
+        for ( int i = 0; i <= kAround; ++i ) {   // the zenith, then a ring at 40 degrees
+            const float az = i * ( XM_2PI / kAround );
+            const XMFLOAT3 c = sky.EvaluateSkyRadiance( i == 0 ? XMFLOAT3( 0.0f, 1.0f, 0.0f )
+                : XMFLOAT3( 0.77f * std::cos( az ), 0.64f, 0.77f * std::sin( az ) ), mieG );
+            sum += XMLoadFloat3( &c );
+        }
+        XMFLOAT3 light;
+        XMStoreFloat3( &light, sum );
+        const float luma = Luma( light );
+        if ( !( luma > 1e-4f ) ) return XMFLOAT3( 1.0f, 1.0f, 1.0f );
+
+        constexpr XMFLOAT3 kNoon = { 0.72f, 1.022f, 1.60f };
+        const float grey = 0.6f * std::clamp( sky.GetSunDimWeight( 0.0f ), 0.0f, 1.0f );   // clouds as in the sky light; rain has its own water colour
+        auto channel = [&]( float c, float noon ) { return std::clamp( std::lerp( c / luma, 1.0f, grey ) / noon, 0.7f, 1.4f ); };   // a hint of the sky: Gothic 1's grey noon would turn the water olive
+        return XMFLOAT3( channel( light.x, kNoon.x ), channel( light.y, kNoon.y ), channel( light.z, kNoon.z ) );
+    }
+}
+
+/** Deep water seen from inside: the coastal scatter of GetOceanOptics (Shaders/include/WaterShading.hlsl), bluer by day and
+    darker at night, when the water must not outshine the sky above it. The sea follows the ocean colour setting like its
+    surface does, all water the colour of the sky as far as SkyCoupling lets it. */
+UnderwaterLook GetUnderwaterLook( bool sea ) {
+    GSky* sky = Engine::GAPI->GetSky();
+    const float sunHeight = sky ? sky->GetAtmosphereCB().AC_LightPos.y : 1.0f;
+    const float night = std::clamp( ( 0.12f - sunHeight ) * 2.2f, 0.0f, 1.0f );
+    const float rain = std::clamp( Engine::GAPI->GetRainFXWeight(), 0.0f, 1.0f );
+    const OceanProfile ocean = GetOceanProfile();
+
+    UnderwaterLook look = {};
+    look.Clarity = sea ? ocean.Climate : 0.0f;
+    const XMVECTOR clearDay = XMVectorLerp( XMVectorSet( 0.030f, 0.080f, 0.096f, 0.0f ), XMVectorSet( 0.018f, 0.129f, 0.184f, 0.0f ), look.Clarity );
+    const XMVECTOR day = XMVectorLerp( clearDay, XMVectorSet( 0.046f, 0.068f, 0.074f, 0.0f ), rain );   // the surface's rain grey would fill the view with brown
+    const XMVECTOR dark = XMVectorLerp( XMVectorSet( 0.003f, 0.008f, 0.016f, 0.0f ), XMVectorSet( 0.006f, 0.010f, 0.014f, 0.0f ), rain );
+    XMStoreFloat3( &look.Scatter, XMVectorLerp( day, dark, night ) );
+
+    // Both bring their own colours
+    const float dayWeight = std::lerp( 1.0f, 0.35f, rain ) * std::lerp( 1.0f, 0.20f, night );   // as ShadeWater's regional tint
+    if ( sea ) {
+        // The surface is tinted in gamma space
+        const float w = ocean.TintStrength * dayWeight;
+        auto channel = [w]( float t ) { return std::pow( std::max( std::lerp( 1.0f, t, w ), 0.0f ), 2.2f ); };
+        look.Scatter = TintKeepingLuma( look.Scatter, XMFLOAT3( channel( ocean.Tint.x ), channel( ocean.Tint.y ), channel( ocean.Tint.z ) ) );
+    }
+    const float skyWeight = sky ? 0.7f * sky->GetSkyCoupling() * dayWeight : 0.0f;
+    if ( skyWeight > 0.0f ) {
+        const XMFLOAT3 t = SkyLightTint( *sky );
+        look.Scatter = TintKeepingLuma( look.Scatter, XMFLOAT3( std::lerp( 1.0f, t.x, skyWeight ), std::lerp( 1.0f, t.y, skyWeight ), std::lerp( 1.0f, t.z, skyWeight ) ) );
+    }
+    return look;
+}
 
 namespace {
     // D3D11GraphicsEngine.cpp's UNDERWATER_COLOR_MOD. Applied by BOTH blur passes, exactly as D3D11 does (its
@@ -40,6 +109,54 @@ namespace {
     // FP16 rather than the display format: it is the one format guaranteed to support typed UAV stores (the
     // R10G10B10A2 swapchain format is not), and it carries the HDR display target's range unclipped too.
     constexpr DXGI_FORMAT kUnderwaterBlurFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+
+    constexpr D3D12_RESOURCE_STATES kUnderwaterDepthRead =
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+
+    // b0 UnderwaterViewCB — see Shaders/D3D12/Underwater.hlsl.
+    struct ViewConsts {
+        uint32_t BlurIndex;
+        uint32_t DistortionIndex;
+        uint32_t SceneIndex;
+        uint32_t DepthIndex;
+        XMFLOAT3 RayRight;
+        float    Time;
+        XMFLOAT3 RayUp;
+        float    Strength;
+        XMFLOAT3 RayForward;
+        float    Outdoor;
+        XMFLOAT3 CameraPos;
+        float    Caustics;
+        XMFLOAT3 Scatter;
+        float    Clarity;
+        XMFLOAT2 Jitter;
+        XMFLOAT2 SunSlope;
+    };
+    static_assert( sizeof( ViewConsts ) == 28 * sizeof( uint32_t ),
+        "ViewConsts must match Underwater.hlsl's b0 UnderwaterViewCB and the 28 root constants pushed below" );
+
+    /** Light ripples on the bottom: only with the sun up, weaker under clouds and in the rain. */
+    void FillCaustics( ViewConsts& c ) {
+        GSky* sky = Engine::GAPI->GetSky();
+        if ( !sky || Engine::GAPI->IsIndoorWorld() ) return;
+        const auto& sun = sky->GetAtmosphereCB().AC_LightPos;
+        c.Caustics = std::clamp( ( sun.y - 0.05f ) * 4.0f, 0.0f, 1.0f )
+            * ( 1.0f - std::clamp( sky->GetSunDimWeight( Engine::GAPI->GetRainFXWeight() ), 0.0f, 1.0f ) );
+        const float y = std::max( sun.y, 0.3f );   // a low sun would smear the pattern along slopes
+        c.SunSlope = XMFLOAT2( sun.x / y, sun.z / y );
+    }
+
+    /** The camera part of the constants. View and projection are column-vector matrices. */
+    void FillCamera( ViewConsts& c ) {
+        const XMFLOAT4X4& proj = Engine::GAPI->GetProjectionMatrix();
+        XMFLOAT4X4 inv;
+        XMStoreFloat4x4( &inv, XMMatrixInverse( nullptr, Engine::GAPI->GetViewMatrixXM() ) );
+        c.RayRight = XMFLOAT3( inv._11 / proj._11, inv._21 / proj._11, inv._31 / proj._11 );
+        c.RayUp = XMFLOAT3( inv._12 / proj._22, inv._22 / proj._22, inv._32 / proj._22 );
+        c.RayForward = XMFLOAT3( inv._13, inv._23, inv._33 );
+        c.CameraPos = Engine::GAPI->GetCameraPosition();
+        c.Jitter = XMFLOAT2( proj._13 * 0.5f, -proj._23 * 0.5f );   // as RenderFogAndGodRays
+    }
 }
 
 // b0 UnderwaterBlurCB — see Shaders/D3D12/Underwater.hlsl. Only the source/destination and the step direction
@@ -62,16 +179,8 @@ namespace {
         "BlurConsts must match Underwater.hlsl's b0 UnderwaterBlurCB and the 12 root constants pushed below" );
 }
 
-/** Registers the underwater FX passes (copy -> blur H -> blur V -> distorted composite) onto the SHARED
-    per-frame graph — see D3D12DoF.cpp's file header for the general pattern. Blur H -> blur V (both
-    quarter-res, both tinted) -> distorted full-res composite over the display target. The quarter-res blur
-    pair USED to be built lazily as members the first time the camera went under water (same reasoning DoF's
-    old members had — rare state, 32-bit VA is scarce). Both are purely single-frame scratch (written then
-    read once then dead, no cross-frame data dependency), so they are now D3D12RenderGraph-managed transient
-    textures acquired fresh every call instead — same conversion DoF's and the god-ray mask/zoom textures got
-    (see D3D12DoF.cpp / D3D12Fog.cpp). */
 bool D3D12GraphicsEngine::WillRunUnderwaterFX() const {
-    if ( !Engine::GAPI->IsUnderWater() ) return false;
+    if ( !IsEyeUnderWater() ) return false;
     if ( !m_FrameOpen || !m_CmdList || !m_SwapChainReady || !m_LdrCopyReady ) return false;
     if ( !m_Pipelines.Underwater.BlurRootSig || !m_Pipelines.Underwater.BlurPSO
         || !m_Pipelines.Underwater.CompositeRootSig || !m_Pipelines.Underwater.CompositePSO )
@@ -87,7 +196,10 @@ const D3D12Texture* D3D12GraphicsEngine::UnderwaterDistortionTexture() const {
     return nullptr;
 }
 
-void D3D12GraphicsEngine::DrawUnderwaterEffects( D3D12RenderGraph& graph ) {
+/** Registers the underwater passes on the shared per-frame graph: blur H, blur V (quarter-res), then the full-res
+    composite over the display target. newImage = false: a kept image is shown again, its depth is gone. */
+void D3D12GraphicsEngine::DrawUnderwaterEffects( D3D12RenderGraph& graph, bool newImage ) {
+    m_WorldImageNeedsDepth = false;
     if ( !WillRunUnderwaterFX() ) return;
 
     // A raw pointer is fine to capture by value below: both candidates are persistent engine members, not
@@ -98,8 +210,15 @@ void D3D12GraphicsEngine::DrawUnderwaterEffects( D3D12RenderGraph& graph ) {
     const UINT groupsX = ( static_cast<UINT>( blurSize.x ) + 7 ) / 8;
     const UINT groupsY = ( static_cast<UINT>( blurSize.y ) + 7 ) / 8;
 
+    // The last pass is PSView then: it reads this frame's scene depth and wants the blur untinted.
+    const float viewStrength = std::clamp( Engine::GAPI->GetRendererState().RendererSettings.UnderwaterView, 0.0f, 1.0f );
+    const bool distanceView = newImage && viewStrength > 0.0f && m_Pipelines.Underwater.ViewPSO && m_DepthBuffer
+        && m_DepthSrvSlot != UINT_MAX && m_ShadowCBGpu[m_FrameIndex] != 0;
+    m_WorldImageNeedsDepth = distanceView;
+
     auto cb = std::make_shared<BlurConsts>();
-    std::copy( std::begin( kUnderwaterColorMod ), std::end( kUnderwaterColorMod ), std::begin( cb->ColorMod ) );
+    if ( distanceView ) std::fill( std::begin( cb->ColorMod ), std::end( cb->ColorMod ), 1.0f );
+    else std::copy( std::begin( kUnderwaterColorMod ), std::end( kUnderwaterColorMod ), std::begin( cb->ColorMod ) );
     cb->OutResX = static_cast<float>( blurSize.x );
     cb->OutResY = static_cast<float>( blurSize.y );
     cb->BlurSize = kUnderwaterBlurSize;
@@ -174,8 +293,22 @@ void D3D12GraphicsEngine::DrawUnderwaterEffects( D3D12RenderGraph& graph ) {
         } );
 
     // --- Full-res distorted composite back over the display target. ---
-    graph.AddPass( RG_PASS_NAME( "Underwater Composite" ), [&, distortion]( D3D12RGBuilder&, D3D12RenderPass& pass ) {
-        pass.m_executeCallback = [this, distortion, step, blurVSrvSlot]( const D3D12RenderGraph&, D3D12CmdList& cmdList ) {
+    ViewConsts view = {};
+    if ( distanceView ) {
+        FillCamera( view );
+        view.DistortionIndex = distortion->GetSrvSlot();
+        view.Time = Engine::GAPI->GetTimeSeconds();
+        view.Strength = viewStrength;
+        view.DepthIndex = m_DepthSrvSlot;
+        view.Outdoor = Engine::GAPI->IsIndoorWorld() ? 0.0f : 1.0f;
+        const UnderwaterLook look = GetUnderwaterLook( m_DiveWaterIsSea );
+        view.Scatter = look.Scatter;
+        view.Clarity = look.Clarity;
+        FillCaustics( view );
+    }
+    graph.AddPass( RG_PASS_NAME( "Underwater Composite" ), [&, distortion]( D3D12RGBuilder& builder, D3D12RenderPass& pass ) {
+        if ( distanceView ) builder.Read( ImportSceneDepth( graph ), kUnderwaterDepthRead );
+        pass.m_executeCallback = [this, distortion, step, blurVSrvSlot, distanceView, view]( const D3D12RenderGraph&, D3D12CmdList& cmdList ) {
             if ( !step->Valid() ) return;
             struct CompositeConsts {
                 uint32_t BlurIndex;
@@ -196,9 +329,19 @@ void D3D12GraphicsEngine::DrawUnderwaterEffects( D3D12RenderGraph& graph ) {
             cmdList.RSSetScissorRects( 1, &sc );
             cmdList.IASetPrimitiveTopology( D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST );
             cmdList.IASetVertexBuffers( 0, 0, nullptr );
-            cmdList.SetGraphicsRootSignature( m_Pipelines.Underwater.CompositeRootSig.Get() );
-            cmdList.SetPipelineState( m_Pipelines.Underwater.CompositePSO.Get() );
-            cmdList.SetGraphicsRoot32BitConstants( 0, 4, &comp, 0 );
+            if ( distanceView ) {
+                ViewConsts consts = view;
+                consts.BlurIndex = *blurVSrvSlot;
+                consts.SceneIndex = step->SrcSrvSlot;
+                cmdList.SetGraphicsRootSignature( m_Pipelines.Underwater.ViewRootSig.Get() );
+                cmdList.SetPipelineState( m_Pipelines.Underwater.ViewPSO.Get() );
+                cmdList.SetGraphicsRoot32BitConstants( 0, 28, &consts, 0 );
+                cmdList.SetGraphicsRootConstantBufferView( 1, m_ShadowCBGpu[m_FrameIndex] );
+            } else {
+                cmdList.SetGraphicsRootSignature( m_Pipelines.Underwater.CompositeRootSig.Get() );
+                cmdList.SetPipelineState( m_Pipelines.Underwater.CompositePSO.Get() );
+                cmdList.SetGraphicsRoot32BitConstants( 0, 4, &comp, 0 );
+            }
             cmdList.OMSetRenderTargets( 1, &displayRtv, FALSE, nullptr );
             cmdList.DrawInstanced( 3, 1, 0, 0 );
 

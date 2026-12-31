@@ -587,6 +587,12 @@ public:
         Microsoft::WRL::ComPtr<ID3DBlob>            CompositeVsBlob;
         Microsoft::WRL::ComPtr<ID3DBlob>            CompositePsBlob;
         Microsoft::WRL::ComPtr<Rhi::PipelineState> CompositePSO;    // blurred + distortion -> display target
+        // Replaces the composite with RendererSettings.UnderwaterView > 0 (b0 28 root consts, b3 shadow CB for its
+        // rain camera, s2 point-clamp). Optional: without it the composite stays.
+        Microsoft::WRL::ComPtr<Rhi::RootSignature> ViewRootSig;
+        Microsoft::WRL::ComPtr<ID3DBlob>            ViewVsBlob;
+        Microsoft::WRL::ComPtr<ID3DBlob>            ViewPsBlob;
+        Microsoft::WRL::ComPtr<Rhi::PipelineState> ViewPSO;
     };
 
     // Height fog + god rays (plan item #5) — the D3D12 port of D3D11's PostFX composition pass. Two

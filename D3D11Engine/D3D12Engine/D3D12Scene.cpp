@@ -3069,7 +3069,7 @@ void D3D12GraphicsEngine::RecordDisplayResolve( D3D12RenderGraph& graph, bool ne
 	// Underwater screen effect (blue-tinted blur + animated UV distortion), only while the camera is below a
 	// water surface. D3D11 adds its "Draw UnderwaterFX" pass in exactly this slot: after the AA/sharpen passes,
 	// on the finished image, and before Gothic's own 2D UI/HUD phase — the HUD must stay sharp and untinted.
-	DrawUnderwaterEffects( graph );
+	DrawUnderwaterEffects( graph, newImage );
 
 	// Closes the post-tonemap display chain: copies the frame back if a counted pass did not run, so the 2D
 	// UI/HUD, ImGui and the gamma pass find it where they expect. The 2D UI phase relies on the rebind.
@@ -3546,6 +3546,7 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 	GenerateFogZones();
 
 	// Water stays out of the queue: it samples the scene behind it, so it cannot be re-ordered freely.
+	UpdateEyeAboveWater();
 	DrawWaterSurfaces();
 
 	// Height fog + god rays BEFORE anything that blends (D3D11's order): fogging afterwards used the depth

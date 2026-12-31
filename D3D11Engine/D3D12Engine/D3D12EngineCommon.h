@@ -29,6 +29,13 @@ struct MeshVisualInfo;
 struct SkeletalVobInfo;
 struct SkeletalMeshVisualInfo;
 
+/** Colour and clarity of the water around the diving eye, now (D3D12Underwater.cpp). */
+struct UnderwaterLook {
+    DirectX::XMFLOAT3 Scatter;   // linear colour of deep water under open sky
+    float Clarity;               // OceanProfile::Climate
+};
+UnderwaterLook GetUnderwaterLook( bool sea );
+
 // ---- Per-frame draw records shared between the geometry collectors (D3D12Scene.cpp) and the shadow
 // modules (D3D12ShadowMap.cpp / D3D12PointShadows.cpp). They used to be file-local to the scene TU; the
 // shadow passes consume the very same records (one collection pass feeds the main view, the CSM cascades

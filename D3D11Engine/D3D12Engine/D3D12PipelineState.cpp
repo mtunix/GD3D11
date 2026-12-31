@@ -3972,6 +3972,35 @@ bool D3D12PipelineState::CreateUnderwater() {
             Logging::Wrn( "D3D12: CreateGraphicsPipelineState failed (underwater composite)." );
             return false;
         }
+
+        // --- The same draw with RendererSettings.UnderwaterView > 0. Optional: the composite above is the fallback. ---
+        D3D12RootLayout& viewRs = Layout( "UnderwaterView" );
+        viewRs.AddConstants( 0, 28, D3D12_SHADER_VISIBILITY_ALL );   // 0: b0 UnderwaterViewCB
+        viewRs.AddCBV( 3, D3D12_SHADER_VISIBILITY_ALL, 0, D3D12RootLayout::RootDataStatic );   // 1: b3 shadow CB (rain camera)
+        viewRs.AddStaticSampler( D3D12RootLayout::SamplerLinear( 0, D3D12_SHADER_VISIBILITY_PIXEL,
+            D3D12_TEXTURE_ADDRESS_MODE_CLAMP ) );
+        viewRs.AddStaticSampler( D3D12RootLayout::SamplerLinear( 1, D3D12_SHADER_VISIBILITY_PIXEL,
+            D3D12_TEXTURE_ADDRESS_MODE_WRAP ) );
+        viewRs.AddStaticSampler( D3D12RootLayout::SamplerPoint( 2, D3D12_SHADER_VISIBILITY_ALL ) );   // s2: depth, rain map
+        if ( !viewRs.Build( device, D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED )
+            || !m_Shaders->CompileFromFile( "Underwater.hlsl", "VSView", Shadermodel_VS, Underwater.ViewVsBlob.ReleaseAndGetAddressOf() )
+            || !m_Shaders->CompileFromFile( "Underwater.hlsl", "PSView", Shadermodel_PS, Underwater.ViewPsBlob.ReleaseAndGetAddressOf() ) ) {
+            Logging::Wrn( "D3D12: the underwater view is unavailable, diving keeps the classic blur." );
+            Underwater.ViewPSO.Reset();   // a failed reload must not keep drawing with the previous shader
+            return true;
+        }
+        Underwater.ViewRootSig = viewRs.RootSig();
+        viewRs.ValidateShaders( {
+            { Underwater.ViewVsBlob.Get(), "Underwater.hlsl:VSView", D3D12_SHADER_VISIBILITY_VERTEX },
+            { Underwater.ViewPsBlob.Get(), "Underwater.hlsl:PSView", D3D12_SHADER_VISIBILITY_PIXEL  },
+            } );
+        pso.pRootSignature = Underwater.ViewRootSig.Get();
+        pso.VS = { Underwater.ViewVsBlob->GetBufferPointer(), Underwater.ViewVsBlob->GetBufferSize() };
+        pso.PS = { Underwater.ViewPsBlob->GetBufferPointer(), Underwater.ViewPsBlob->GetBufferSize() };
+        if ( FAILED( device->CreateGraphicsPipelineState( &pso, Underwater.ViewPSO.ReleaseAndGetAddressOf() ) ) ) {
+            Logging::Wrn( "D3D12: CreateGraphicsPipelineState failed (underwater view)." );
+            Underwater.ViewPSO.Reset();
+        }
     }
 
     return true;

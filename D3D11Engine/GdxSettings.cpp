@@ -506,6 +506,7 @@ void Registry::RegisterAll( Registry& r ) {
     GDX_FLOAT( OceanCustomTexture ).Range( 0.0f, 1.0f );
     GDX_ENUM( WaterShoreFoam, RS::WATER_FOAM_OFF, RS::WATER_FOAM_ALL );
     GDX_ENUM( WaterShoreFoamStyle, RS::WATER_FOAM_STYLE_SIMPLE, RS::WATER_FOAM_STYLE_COAST );
+    GDX_FLOAT( UnderwaterView ).Range( 0.0f, 1.0f );
     GDX_CHARS( OceanIdentifiers );
     GDX_CHARS( FloatingPlantIdentifiers );
 

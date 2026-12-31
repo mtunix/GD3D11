@@ -6,6 +6,9 @@
 #include "../Engine.h"
 #include "../GothicAPI.h"
 #include "../WorldObjects.h"
+#include "../OceanSpectrum.h"
+#include "../WorldConverter.h"
+#include "../WorldMeshSection.h"
 
 using Microsoft::WRL::ComPtr;
 #include "D3D12EngineCommon.h"
@@ -168,17 +171,79 @@ namespace {
         else { for ( const ExVertexStruct& v : mesh->Vertices ) add( v.Position ); }
         return g_WaterSsprBoxes.emplace( mesh, b ).first->second;
     }
+
+    void CheckWaterBoxesWorld() {
+        const void* world = Engine::GAPI->GetWrappedWorldMesh();
+        if ( world != g_WaterSsprWorld ) { g_WaterSsprBoxes.clear(); g_WaterSsprWorld = world; }
+    }
+}
+
+bool D3D12GraphicsEngine::IsEyeUnderWater() const {
+    return Engine::GAPI->IsUnderWater()
+        && !( m_EyeAboveWater && Engine::GAPI->GetRendererState().RendererSettings.UnderwaterView > 0.0f );
+}
+
+/** Above only if every water mesh around the eye lies below it. With none in view the last one seen nearby counts. */
+void D3D12GraphicsEngine::UpdateEyeAboveWater() {
+    m_EyeAboveWater = false;
+    if ( !Engine::GAPI->IsUnderWater() ) { m_DiveWaterY = -FLT_MAX; return; }
+
+    CheckWaterBoxesWorld();
+    const XMFLOAT3 cam = Engine::GAPI->GetCameraPosition();
+    float highest = -FLT_MAX;
+    for ( UINT ocean = 0; ocean < 2; ++ocean ) {
+        for ( auto const& [tex, meshes] : g_FrameWaterSurfaces[ocean] ) {
+            for ( MeshInfo* mesh : meshes ) {
+                if ( !mesh ) continue;
+                const WaterSsprBox& b = WaterBoxOf( mesh );
+                if ( b.Lo > b.Hi ) continue;
+                if ( cam.x < b.Min.x || cam.x > b.Max.x || cam.z < b.Min.y || cam.z > b.Max.y ) continue;
+                const OceanFFT::Surface& sea = OceanFFT::GetSurface();
+                const float wave = ocean && m_WaterOceanSimulated && sea.Active() ? sea.HeightAt( cam.x, cam.z, 1.0f, 1.0f ) : 0.0f;
+                highest = std::max( highest, b.Hi + wave );
+            }
+        }
+    }
+    if ( highest > -FLT_MAX ) {
+        m_DiveWaterY = highest;
+        m_DiveWaterSeenAt = XMFLOAT2( cam.x, cam.z );
+    } else if ( std::hypot( cam.x - m_DiveWaterSeenAt.x, cam.z - m_DiveWaterSeenAt.y ) > 1000.0f ) {
+        m_DiveWaterY = -FLT_MAX;   // other water by now: trust the flag
+    }
+    m_EyeAboveWater = m_DiveWaterY > -FLT_MAX && cam.y > m_DiveWaterY;
+    if ( Engine::GAPI->GetRendererState().RendererSettings.UnderwaterView > 0.0f ) UpdateDiveWaterIsSea( cam );
+}
+
+/** Sea or lake, from the lowest water over the eye. Searches the world, as the surface is often out of view. */
+void D3D12GraphicsEngine::UpdateDiveWaterIsSea( const XMFLOAT3& eye ) {
+    const auto& sections = Engine::GAPI->GetWorldSections();
+    const INT2 home = WorldConverter::GetSectionOfPos( eye );
+    float lowest = FLT_MAX;   // nothing found, e.g. where a mesh reaches in from farther away: keep the last answer
+    for ( int sx = home.x - 1; sx <= home.x + 1; ++sx ) {
+        const auto row = sections.find( sx );
+        if ( row == sections.end() ) continue;
+        for ( int sy = home.y - 1; sy <= home.y + 1; ++sy ) {
+            const auto section = row->second.find( sy );
+            if ( section == row->second.end() ) continue;
+            for ( const auto& [key, mesh] : section->second.WorldMeshes ) {
+                if ( !mesh || !key.Info || !key.Info->IsWater() ) continue;
+                const WaterSsprBox& b = WaterBoxOf( mesh );
+                if ( b.Hi < eye.y || b.Hi >= lowest || eye.x < b.Min.x || eye.x > b.Max.x || eye.z < b.Min.y || eye.z > b.Max.y ) continue;
+                lowest = b.Hi;
+                m_DiveWaterIsSea = key.Info->MaterialType == MaterialInfo::MT_Ocean;
+            }
+        }
+    }
 }
 
 /** The nearest flat water plane among this frame's water surfaces, mirrored from the water's pre-water copies. */
 bool D3D12GraphicsEngine::RenderWaterSspr( UINT sceneSlot, UINT depthSlot ) {
-    if ( !m_Pipelines.Sspr.RootSig || sceneSlot == UINT_MAX || depthSlot == UINT_MAX || Engine::GAPI->IsUnderWater() ) return false;
+    if ( !m_Pipelines.Sspr.RootSig || sceneSlot == UINT_MAX || depthSlot == UINT_MAX || IsEyeUnderWater() ) return false;
     const auto& settings = Engine::GAPI->GetRendererState().RendererSettings;
     if ( !settings.WaterSSPR || settings.WaterSSRQuality == GothicRendererSettings::WATER_SSR_DISABLED ) return false;
     if ( m_RayTracing && settings.WaterRayTracing != GothicRendererSettings::WATER_RT_OFF ) return false;   // RT reads first
 
-    const void* world = Engine::GAPI->GetWrappedWorldMesh();
-    if ( world != g_WaterSsprWorld ) { g_WaterSsprBoxes.clear(); g_WaterSsprWorld = world; }
+    CheckWaterBoxesWorld();
     const XMFLOAT3 cam = Engine::GAPI->GetCameraPosition();
     float bestDistSq = FLT_MAX;
     for ( auto& bucket : g_FrameWaterSurfaces ) {

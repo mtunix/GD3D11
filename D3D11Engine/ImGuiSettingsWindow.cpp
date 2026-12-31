@@ -917,7 +917,7 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
         { "Custom", GothicRendererSettings::OCEAN_COLOR_CUSTOM, "Pick the tint and clarity yourself." },
     };
     ComboRow( "Ocean Color", "##OceanColor", oceanColors, &settings.OceanColor,
-        "Look of the open sea. Lakes and rivers keep their texture color." );
+        "Look of the open sea, from above and while diving. Lakes and rivers keep their texture color." );
     if ( settings.OceanColor == GothicRendererSettings::OCEAN_COLOR_CUSTOM ) {
         Label( "Ocean Tint", "Hue only; the water keeps its brightness." );
         ImGui::ColorEdit3( "##OceanCustomColor", &settings.OceanCustomColor.x );
@@ -945,6 +945,12 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
     ImGui::BeginDisabled( settings.WaterShoreFoam == GothicRendererSettings::WATER_FOAM_OFF );
     ComboRow( "Shore Foam Style", "##WaterShoreFoamStyle", shoreFoamStyles, &settings.WaterShoreFoamStyle );
     ImGui::EndDisabled();
+    if ( IsD3D12() ) {
+        SliderFloatRow( "Underwater View", "##UnderwaterView", &settings.UnderwaterView, 0.0f, 1.0f, "%.2f",
+            "While diving, the water swallows more of the view the farther away it is, and things close by stay clear.\n"
+            "Its color follows Ocean Color in the sea and, with Sky-Driven Lighting, the sky.\n"
+            "0 = the classic even blue blur." );
+    }
 
 #if defined(BUILD_GOTHIC_2_6_fix) || defined(BUILD_GOTHIC_1_CLASSIC)
 #if defined(BUILD_GOTHIC_1_CLASSIC)

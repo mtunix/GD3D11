@@ -91,6 +91,13 @@ cbuffer WaterCB : register(b2)
     uint   SsprIndex;            // planar mirror (Sspr.hlsl): premultiplied mipped color, height at +1; 0xFFFFFFFF = none
     float  SsprPlaneY;           // the water plane it mirrors across
     uint2  SsprPad;
+
+    float3 BelowScatter;         // linear colour of deep water, for the surface seen from below
+    float  BelowStrength;        // RendererSettings.UnderwaterView while diving, else 0
+    float4x4 RainViewProj;       // ShadowCB's rain camera, for the sky test below the surface
+    uint   RainShadowIndex;      // 0xFFFFFFFF = none
+    float  BelowClarity;
+    uint2  BelowPad;
 };
 
 #define WATER_FIELDS_BATCH( F, S ) F( S, uint, IsOcean )   // per texture batch: NW_WATER_LAKE*, pushed (include/RootLayout_Passes.hlsli)
@@ -279,7 +286,7 @@ float3 WaterPlanarReflection( float3 worldPos, float3 dir, out float coverage, o
     return s.a > 1e-3f && all( isfinite( s.rgb ) ) ? min( s.rgb / s.a, SSR_MAX_RADIANCE ) : 0.0f;
 }
 
-float3 TraceWaterSSR( float3 worldPos, float3 reflectDirWS, out float confidence, out float hitDistance )
+float3 TraceWaterSSR( float3 worldPos, float3 reflectDirWS, out float confidence, out float hitDistance, float maxDistance = SSR_MAX_DISTANCE )
 {
     confidence = 0.0f;
     hitDistance = 0.0f;
@@ -300,7 +307,7 @@ float3 TraceWaterSSR( float3 worldPos, float3 reflectDirWS, out float confidence
     for ( uint i = 0; i < SsrMaxSteps; ++i )
     {
         float s = (float)( i + 1 ) / (float)SsrMaxSteps;
-        float travelled = startBias + SSR_MAX_DISTANCE * s * s;
+        float travelled = startBias + maxDistance * s * s;
         float curZ = originVS.z + dirVS.z * travelled;
 
         float2 uv;
@@ -343,7 +350,7 @@ float3 TraceWaterSSR( float3 worldPos, float3 reflectDirWS, out float confidence
                 // genuinely runs out), plus at the end of the ray.
                 float2 edge = smoothstep( 0.0f, 0.001f, hitUV ) * smoothstep( 0.0f, 0.001f, 1.0f - hitUV );
                 float edgeFade = edge.x * edge.y;
-                float distFade = saturate( 1.0f - travelled / SSR_MAX_DISTANCE );
+                float distFade = saturate( 1.0f - travelled / maxDistance );
 
                 Texture2D sceneTex = GD_HEAP( SceneIndex );
                 float3 hitColor = sceneTex.SampleLevel( smpClamp, hitUV, 0 ).rgb;
@@ -534,6 +541,61 @@ OceanSurfaceSample OceanAt( float2 xz, float footprintM, float4 field )
 }
 
 #include "../include/WaterShading.hlsl"
+#include "include/UnderwaterOptics.hlsl"
+#define SS_PointClamp smpClamp   // only gathers
+#include "include/ViewerSkyVisibility.hlsl"
+
+// The surface seen by a diver: the world above bent into Snell's window, beyond it the mirrored bottom. Linear.
+float3 ShadeWaterFromBelow( WaterPixel px, float surfaceDepth )
+{
+    Texture2D sceneTex = GD_HEAP( SceneIndex );
+    const float3 straight = sceneTex.SampleLevel( smpClamp, px.screenUV, 0 ).rgb;
+    const float flatness = WaterFlatness( px.geometricNormal );
+    [branch] if ( flatness <= 0.0f ) return straight;   // waterfalls
+
+    const float3 viewDir = normalize( px.worldPos - RI_CameraPosition );
+    const float2 worldTex = px.worldPos.xz / 1000.0f;
+    const float2 ripples = WaterDistortion( worldTex * DIST_SMALL_SCALE + RI_Time * DIST_SMALL_SPEED ).xy
+        + WaterDistortion( worldTex * float2( -1.0f, 0.7f ) * DIST_SMALL_SCALE + RI_Time * DIST_SMALL_SPEED * 2.0f ).xy - 1.0f;
+    float2 slope = ripples * 0.12f - px.rippleSlope;
+    slope += px.oceanActive > 0.5f ? px.oceanNormal.xz / max( px.oceanNormal.y, 0.2f ) : WaterBigDistortion( worldTex, RI_Time ).xy * 0.12f;
+    const float3 up = normalize( float3( slope.x, 1.0f, slope.y ) );
+
+    // Fresnel from water into air; no refracted ray = total reflection
+    const float cosWater = max( dot( viewDir, up ), 1e-3f );
+    const float3 airDir = refract( viewDir, -up, 1.333f );
+    float reflectance = 1.0f;
+    float3 above = 0.0f;
+    [branch] if ( any( airDir != 0.0f ) )
+    {
+        const float cosAir = dot( airDir, up );
+        const float s = ( 1.333f * cosWater - cosAir ) / ( 1.333f * cosWater + cosAir );
+        const float p = ( cosWater - 1.333f * cosAir ) / ( cosWater + 1.333f * cosAir );
+        reflectance = 0.5f * ( s * s + p * p );
+
+        // What the bent ray meets some 30 m on, from the screen: squeezed in near its borders, the sky well beyond them
+        // and where something in the water covers it
+        float2 uv = px.screenUV;
+        const bool inFront = SSR_ProjectToUV( WaterWorldToView( px.worldPos + airDir * 3000.0f ), uv );
+        const float2 ndc = uv * 2.0f - 1.0f;
+        uv = 0.5f + 0.5f * ndc / sqrt( sqrt( 1.0f + ndc * ndc * ndc * ndc ) );
+        const float onScreen = inFront && WaterSceneRawDepthTexel( uv ) <= surfaceDepth
+            ? 1.0f - smoothstep( 1.5f, 3.0f, max( abs( ndc.x ), abs( ndc.y ) ) ) : 0.0f;
+        const float4 skyAverage = WaterSkyAverage();   // matches the sky on screen better than the cube
+        const float3 sky = WaterToLinear( lerp( WaterCube( airDir ), max( skyAverage.rgb, 0.0f ), saturate( skyAverage.a ) ) * px.light );
+        above = lerp( sky, sceneTex.SampleLevel( smpClamp, uv, 0 ).rgb, onScreen );
+    }
+
+    float3 downDir = reflect( viewDir, up );
+    downDir.y = min( downDir.y, -0.02f );
+    float confidence, hitDistance;
+    const float3 hit = TraceWaterSSR( px.worldPos, normalize( downDir ), confidence, hitDistance, 4000.0f );
+    confidence *= 1.0f - smoothstep( 2000.0f, 4000.0f, px.surfaceViewDistance );   // far off, at the shoreline, the trace meets bright sky
+    const float3 scatter = UnderwaterScatter( BelowScatter, normalize( downDir ).y ) * lerp( 0.1f, 1.0f, FogViewerSkyVisibility( RI_CameraPosition ) );
+    const float3 mirrored = lerp( scatter, UnderwaterFog( hit, scatter, hitDistance, BelowClarity ), confidence );
+
+    return lerp( straight, lerp( above, mirrored, reflectance ), flatness * BelowStrength );
+}
 
 #ifdef GD_MSAA
 // The pixel whose floor depth and scene colour the water is shaded with: where an object hides the centre, a neighbour that
@@ -584,6 +646,8 @@ float4 PSMain( VS_OUT Input ) : SV_TARGET
         px.oceanFoam = os.foam;
         px.oceanActive = 1.0f;
     }
+
+    [branch] if ( BelowStrength > 0.0f ) return float4( ShadeWaterFromBelow( px, Input.clip.z ), 1.0f );
 
     WaterFrame fr;
     fr.cameraPos = RI_CameraPosition;

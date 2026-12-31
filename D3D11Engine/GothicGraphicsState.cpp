@@ -106,6 +106,7 @@ static void ApplyGraphicsPresets( GothicRendererSettings& s ) {
         s.SoftAlphaEdges = false;
 
         s.EnableGodRays = false;
+        s.UnderwaterView = 0.0f;
     }
     break;
     case GothicRendererSettings::GRAPHICS_MEDIUM:
@@ -137,6 +138,7 @@ static void ApplyGraphicsPresets( GothicRendererSettings& s ) {
         s.SoftAlphaEdges = false;
 
         s.EnableGodRays = true;
+        s.UnderwaterView = 1.0f;
     }
     break;
     case GothicRendererSettings::GRAPHICS_HIGH:
@@ -168,6 +170,7 @@ static void ApplyGraphicsPresets( GothicRendererSettings& s ) {
         s.SoftAlphaEdges = true;
 
         s.EnableGodRays = true;
+        s.UnderwaterView = 1.0f;
     }
     break;
     case GothicRendererSettings::GRAPHICS_VERY_HIGH:
@@ -199,6 +202,7 @@ static void ApplyGraphicsPresets( GothicRendererSettings& s ) {
         s.SoftAlphaEdges = true;
 
         s.EnableGodRays = true;
+        s.UnderwaterView = 1.0f;
     }
     break;
     default:

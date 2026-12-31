@@ -113,8 +113,15 @@ namespace {
         UINT SsprIndex;               // planar mirror color SRV (height SRV follows); 0xFFFFFFFF => march only
         float SsprPlaneY;             // its water plane
         UINT SsprPad[2];
+
+        XMFLOAT3 BelowScatter;        // UnderwaterLook, for the surface seen from below
+        float BelowStrength;          // UnderwaterView while diving, else 0
+        XMFLOAT4X4 RainViewProj;      // rain camera, as in ShadowCB
+        UINT RainShadowIndex;         // 0xFFFFFFFF => none
+        float BelowClarity;           // UnderwaterLook
+        UINT BelowPad[2];
     };
-    static_assert( sizeof( WaterCBData ) == 416, "WaterCBData must match Water.hlsl's b2 layout" );
+    static_assert( sizeof( WaterCBData ) == 512, "WaterCBData must match Water.hlsl's b2 layout" );
     static_assert( offsetof( WaterCBData, RippleMapping ) % 16 == 0, "HLSL starts a float4 on a 16-byte row" );
 
     // Resting state of the water copies: the water PS and the sky-average compute pass both read them.
@@ -632,10 +639,20 @@ void D3D12GraphicsEngine::DrawWaterSurfaces() {
         SsrStepsForQuality( settings.WaterSSRQuality, cb.SsrMaxSteps, cb.SsrRefineSteps );
         // Underwater the trace is invalid — it assumes the eye sits above the surface, so from below it
         // marches up through the water body and mirrors the shoreline over the underwater view. 0 steps
-        // is the shader's "SSR off" path (Water.hlsl line 323), same effect as D3D11's RI_SSREnabled=0.
-        if ( Engine::GAPI->IsUnderWater() ) {
-            cb.SsrMaxSteps = 0;
-            cb.SsrRefineSteps = 0;
+        // is the shader's "SSR off" path (Water.hlsl WaterSSREnabled), same effect as D3D11's RI_SSREnabled=0.
+        if ( IsEyeUnderWater() ) {
+            // The surface seen from below mirrors the bottom instead, which the trace can follow.
+            if ( settings.UnderwaterView > 0.0f ) {
+                cb.BelowStrength = std::min( settings.UnderwaterView, 1.0f );
+                const UnderwaterLook look = GetUnderwaterLook( m_DiveWaterIsSea );
+                cb.BelowClarity = look.Clarity;
+                XMStoreFloat3( &cb.BelowScatter, XMVectorScale( XMLoadFloat3( &look.Scatter ), Engine::GAPI->IsIndoorWorld() ? 0.1f : 1.0f ) );   // as PSView's sky visibility
+                cb.RainViewProj = m_RainShadowViewProj;
+                cb.RainShadowIndex = m_RainShadowResourcesReady && m_RainShadowViewProjValid ? m_RainShadowSrvSlot : UINT_MAX;
+            } else {
+                cb.SsrMaxSteps = 0;
+                cb.SsrRefineSteps = 0;
+            }
             cb.CameraUnderwater = 1;
         }
         cb.SurfaceDepthIndex = UINT_MAX;   // patched after the prepass below
@@ -822,7 +839,7 @@ void D3D12GraphicsEngine::DrawWaterSurfaces() {
     // Ray-traced reflections replace the screen-space march; the pixel shader falls back to SSR without them.
     const int rtQuality = Engine::GAPI->GetRendererState().RendererSettings.WaterRayTracing;
     if ( m_RayTracing && rtQuality != GothicRendererSettings::WATER_RT_OFF && surfaceDepthSrvSlot != UINT_MAX
-        && !Engine::GAPI->IsUnderWater() && m_RayTracing->EnsureScene( RtSceneVobRadius(), m_RtPointShadowsActive ) ) {
+        && !IsEyeUnderWater() && m_RayTracing->EnsureScene( RtSceneVobRadius(), m_RtPointShadowsActive ) ) {
         D3D12RayTracing::Inputs in = {};
         in.SurfaceDepthSlot = surfaceDepthSrvSlot;
         in.SceneDepthSlot = waterDepthSrvSlot;

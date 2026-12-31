@@ -399,6 +399,7 @@ private:
     void ResolveSceneToBackBuffer();  // tonemap the HDR scene onto the display target, then rebind it for the 2D UI
     void RecordDisplayResolve( class D3D12RenderGraph& graph, bool newImage );
     void ShowWorldImage();
+    bool m_WorldImageNeedsDepth = false;   // the underwater view drew it from the depth, which the next frame clears
     void ShowPreviousWorldImage() override;
 
     // --- Render-resolution scaling (RendererSettings.ResolutionScalePercent) ---------------------------------
@@ -1919,23 +1920,17 @@ private:
     UINT m_CorrectionInputSrvSlot = UINT_MAX;
     bool m_DrawToCorrectionInput = false;   // decided once per frame (OpenFrame), over when the pass ran
 
-    // Underwater screen effect — port of D3D11GraphicsEngine::DrawUnderwaterEffects (D3D12Underwater.cpp).
-    // Runs only while GothicAPI::IsUnderWater(), in the same frame slot D3D11 uses: on the finished LDR image,
-    // after the sharpen pass and before Gothic's 2D UI/HUD composites on top (the HUD must not be blurred or
-    // distorted). Three passes — quarter-res Gaussian H, quarter-res Gaussian V (both tinted by
-    // kUnderwaterColorMod), then a full-res distorted composite back over the display target. The two blur
-    // targets are compute-written, which is why they need no RTV heap slot; the composite has to be a graphics
-    // pass because the display target has no UAV.
-    //
-    // USED to be built lazily as members the first time the player went under water (same reasoning as DoF's
-    // old members — rare state, 32-bit VA is scarce). Both were purely single-frame scratch (written then
-    // read once then dead, no cross-frame data dependency), so they are now D3D12RenderGraph-managed
-    // transient textures acquired fresh every call inside DrawUnderwaterEffects instead — same conversion
-    // DoF's and the god-ray mask/zoom textures got (see D3D12DoF.cpp / D3D12Fog.cpp). No lazy-creation flags
-    // or resize hook needed any more either.
-    // Registers its passes onto the caller's SHARED per-frame D3D12RenderGraph — see D3D12DoF.cpp's file
-    // header / D3D12RenderDepthOfField's declaration above for why.
-    void DrawUnderwaterEffects( class D3D12RenderGraph& graph );   // no-op unless underwater; guards on the PSOs + m_LdrCopyReady
+    // Underwater screen effect (D3D12Underwater.cpp), only while the camera is under water: on the finished LDR image,
+    // after the sharpen pass and before the 2D UI. Its targets are transient textures of the graph.
+    void DrawUnderwaterEffects( class D3D12RenderGraph& graph, bool newImage );
+    // Gothic's underwater flag outlasts a dive by up to half a second. With UnderwaterView the surface height decides too.
+    void UpdateEyeAboveWater();   // per new image, once its water surfaces are collected
+    bool IsEyeUnderWater() const;
+    void UpdateDiveWaterIsSea( const DirectX::XMFLOAT3& eye );
+    bool m_EyeAboveWater = false;
+    float m_DiveWaterY = -FLT_MAX;   // surface over the eye during this dive, -FLT_MAX = none seen yet
+    DirectX::XMFLOAT2 m_DiveWaterSeenAt = {};   // eye xz then
+    bool m_DiveWaterIsSea = true;    // the ocean colour setting applies to the water over the eye
 
     // Simple screen-space AO (plan item #4, "SAO"): resolution-dependent R8_UNORM textures (m_AOMask holds the
     // final blurred result; m_AOBlurTemp is the horizontal-blur scratch target), recreated on resize like the

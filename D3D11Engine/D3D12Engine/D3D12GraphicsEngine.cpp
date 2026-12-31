@@ -2926,6 +2926,8 @@ XRESULT D3D12GraphicsEngine::OpenFrame() {
 
     m_CmdList->OMSetRenderTargets( 1, &rtv, FALSE, bindDepth ? &dsv : nullptr );
     m_ColorTargetIsHDR = false;
+    // The depth is cleared below: an image that needs it is drawn again instead of shown again.
+    if ( m_WorldImageNeedsDepth ) m_WorldImageReady = m_LastWorldImageKept = false;
     // Save frames never render the world, other menu frames may not: show a backdrop captured on entry.
     const bool menuFrame = Engine::GAPI->IsIngameMenuPaused() || Engine::GAPI->IsInSavingLoadingState();
     // The next pause recaptures, and so does the save screen when the menu before it drew the world again.

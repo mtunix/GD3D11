@@ -440,7 +440,7 @@ namespace
             auto dataPtr = &nFloat[0];
             auto [_, ec] = std::from_chars(dataPtr, dataPtr+count, flt);
 
-            if (ec == std::errc{}) {
+            if (ec == std::errc{} && std::isfinite( flt )) {   // from_chars takes "nan", which passes every clamp
                 return flt;
             }
             return nDefault;

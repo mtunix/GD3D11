@@ -10366,13 +10366,12 @@ void D3D11GraphicsEngine::SaveScreenshot() {
         if ( !Toolbox::CreateDirectoryRecursive( "system\\Screenshots" ) )
             return;
     }
-    auto Resolution = GetResolution();
-    // Buffer for scaling down the image
+    const INT2 Resolution = GetBackbufferResolution();
     auto rt = std::make_unique<RenderToTextureBuffer>(
         GetDevice().Get(), Resolution.x, Resolution.y, DXGI_FORMAT_ENGINE_DEFAULT  );
 
-    // Downscale to 256x256
-    PfxRenderer->CopyTextureToRTV( HDRBackBuffer->GetShaderResView(), rt->GetRenderTargetView() );
+    // The resolved scene, before any UI is drawn onto it
+    PfxRenderer->CopyTextureToRTV( Backbuffer->GetShaderResView(), rt->GetRenderTargetView() );
 
     D3D11_TEXTURE2D_DESC texDesc;
     texDesc.ArraySize = 1;

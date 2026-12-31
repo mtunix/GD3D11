@@ -1268,19 +1268,6 @@ private:
         bool useSectionRadiusFilter ) const;
     bool UseWorldSectionBVH() const;
 
-    /** One leaf of the world-mesh CLUSTER BVH: a WorldMeshInfo::Clusters[] entry, or - for a mesh too
-        small to have been clustered (see WORLD_MESH_CLUSTER_MIN_TRIANGLES) - the whole mesh, marked by
-        ClusterIndex == WHOLE_MESH_CLUSTER. */
-    struct WorldMeshClusterRef {
-        static constexpr uint32_t WHOLE_MESH_CLUSTER = UINT32_MAX;
-
-        DirectX::BoundingBox Bounds{};
-        DirectX::XMFLOAT3 Center{};
-        WorldMeshInfo* Mesh = nullptr;
-        MeshKey Key{};
-        uint32_t ClusterIndex = WHOLE_MESH_CLUSTER;
-    };
-
     /** Gathers every WorldMeshInfo's clusters across every section into one global tree. */
     void BuildWorldMeshClusterBVH();
 

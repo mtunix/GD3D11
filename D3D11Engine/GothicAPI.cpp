@@ -5607,7 +5607,7 @@ void GothicAPI::ClearWorldSectionBVH() {
     WorldSectionBVHValid = false;
     WorldSectionBVHNodes.clear();
     WorldSectionBVHSections.clear();
-    State->WorldMeshClusterTree = {};
+    State->WorldMeshClusters = {};
 }
 
 /** Companion to BuildWorldSectionBVH: same idea (flatten primitives, hand them to the shared
@@ -5615,7 +5615,16 @@ void GothicAPI::ClearWorldSectionBVH() {
     independent storage; CollectVisibleSections/QueryWorldSectionBVH above are untouched by this. */
 void GothicAPI::BuildWorldMeshClusterBVH() {
     std::vector<WorldMeshClusterRef> primitives;
+    std::vector<MeshDrawRange> ranges;   // parallel to primitives
     primitives.reserve( 8192 );
+    ranges.reserve( 8192 );
+    auto addLeaf = [&]( const zTBBox3D& box, const MeshDrawRange& range ) {
+        WorldMeshClusterRef ref;
+        ref.Bounds = Frustum::BBoxFromzTBBox3D( box );
+        ref.Center = ref.Bounds.Center;
+        primitives.push_back( ref );
+        ranges.push_back( range );
+    };
 
     for ( auto& [_, byY] : State->WorldSections ) {
         for ( auto& [__, section] : byY ) {
@@ -5631,25 +5640,13 @@ void GothicAPI::BuildWorldMeshClusterBVH() {
                 if ( mesh->Clusters.empty() ) {
                     // Never clustered (too small - see WORLD_MESH_CLUSTER_MIN_TRIANGLES in
                     // WorldConverter.cpp): the whole mesh is its own one implicit range.
-                    WorldMeshClusterRef ref;
-                    ref.Bounds = Frustum::BBoxFromzTBBox3D( mesh->HasBoundingBox ? mesh->BoundingBox : section.BoundingBox );
-                    ref.Center = ref.Bounds.Center;
-                    ref.Mesh = mesh;
-                    ref.Key = key;
-                    ref.ClusterIndex = WorldMeshClusterRef::WHOLE_MESH_CLUSTER;
-                    primitives.push_back( ref );
+                    addLeaf( mesh->HasBoundingBox ? mesh->BoundingBox : section.BoundingBox,
+                        { mesh, key, 0, static_cast<uint32_t>(mesh->Indices.size()) } );
                     continue;
                 }
 
-                for ( uint32_t i = 0; i < static_cast<uint32_t>(mesh->Clusters.size()); ++i ) {
-                    const MeshCluster& cluster = mesh->Clusters[i];
-                    WorldMeshClusterRef ref;
-                    ref.Bounds = Frustum::BBoxFromzTBBox3D( cluster.Bounds );
-                    ref.Center = ref.Bounds.Center;
-                    ref.Mesh = mesh;
-                    ref.Key = key;
-                    ref.ClusterIndex = i;
-                    primitives.push_back( ref );
+                for ( const MeshCluster& cluster : mesh->Clusters ) {
+                    addLeaf( cluster.Bounds, { mesh, key, cluster.IndexOffset, cluster.IndexCount } );
                 }
             }
         }
@@ -5659,7 +5656,22 @@ void GothicAPI::BuildWorldMeshClusterBVH() {
         return;
     }
 
-    State->WorldMeshClusterTree = SpatialBVH::Build( std::move( primitives ), WORLD_SECTION_BVH_LEAF_SIZE );
+    // Ranges of one mesh end up side by side in index order, so CollectVisibleMeshRanges merges without sorting.
+    std::vector<uint32_t> order( ranges.size() );
+    std::iota( order.begin(), order.end(), 0u );
+    std::ranges::sort( order, [&ranges]( uint32_t a, uint32_t b ) {
+        const MeshDrawRange& ra = ranges[a];
+        const MeshDrawRange& rb = ranges[b];
+        return ra.Mesh != rb.Mesh ? std::less<>{}( ra.Mesh, rb.Mesh ) : ra.IndexOffset < rb.IndexOffset;
+    } );
+
+    WorldMeshClusterBVH& clusters = State->WorldMeshClusters;
+    clusters.Ranges.reserve( ranges.size() );
+    for ( const uint32_t i : order ) {
+        primitives[i].RangeIndex = static_cast<uint32_t>(clusters.Ranges.size());
+        clusters.Ranges.push_back( ranges[i] );
+    }
+    clusters.Tree = SpatialBVH::Build( std::move( primitives ), WORLD_SECTION_BVH_LEAF_SIZE );
 }
 
 bool GothicAPI::IsWorldMeshVisibleInFrustum( const WorldMeshInfo* mesh, const Frustum& frustum ) const {
@@ -5862,7 +5874,8 @@ void GothicAPI::CollectVisibleSections( std::vector<WorldMeshSectionInfo*>& sect
 bool GothicAPI::CollectVisibleMeshRanges( const Frustum& frustum,
     bool useSectionRadiusFilter,
     std::vector<MeshDrawRange>& outRanges, bool merge ) {
-    if ( !State->WorldMeshClusterTree.IsValid() ) {
+    const WorldMeshClusterBVH& clusters = State->WorldMeshClusters;
+    if ( !clusters.Tree.IsValid() ) {
         return false;
     }
 
@@ -5876,17 +5889,12 @@ bool GothicAPI::CollectVisibleMeshRanges( const Frustum& frustum,
         sectionViewDistWorldSq = sectionViewDistWorld * sectionViewDistWorld;
     }
 
-    // Flat and sorted by (mesh, offset) below, so the merge never compares ranges from different index buffers.
-    static thread_local std::vector<MeshDrawRange> hits;
-    hits.clear();
-    std::vector<MeshDrawRange>& sink = merge ? hits : outRanges;
+    // One bit per range: walking the bits below yields the hits in their (mesh, offset) order without a sort.
+    static thread_local std::vector<uint32_t> hits;
+    if ( merge ) hits.assign( ( clusters.Ranges.size() + 31 ) / 32, 0u );
 
-    SpatialBVH::Query( State->WorldMeshClusterTree, frustum,
+    SpatialBVH::Query( clusters.Tree, frustum,
         [&]( const WorldMeshClusterRef& ref ) {
-            if ( !ref.Mesh ) {
-                return;
-            }
-
             if ( useSectionRadiusFilter ) {
                 // Closest point on the cluster's own AABB, not a section-grid lookup of its center.
                 const XMFLOAT3 boundsMin( ref.Bounds.Center.x - ref.Bounds.Extents.x,
@@ -5898,42 +5906,32 @@ bool GothicAPI::CollectVisibleMeshRanges( const Frustum& frustum,
                 if ( Toolbox::ComputePointAABBDistanceSq( camPos, boundsMin, boundsMax ) >= sectionViewDistWorldSq ) return;
             }
 
-            MeshDrawRange range;
-            range.Mesh = ref.Mesh;
-            range.Key = ref.Key;
-            if ( ref.ClusterIndex == WorldMeshClusterRef::WHOLE_MESH_CLUSTER ) {
-                range.IndexOffset = 0;
-                range.IndexCount = static_cast<uint32_t>(ref.Mesh->Indices.size());
+            if ( merge ) {
+                hits[ref.RangeIndex / 32] |= 1u << ( ref.RangeIndex % 32 );
             } else {
-                const MeshCluster& cluster = ref.Mesh->Clusters[ref.ClusterIndex];
-                range.IndexOffset = cluster.IndexOffset;
-                range.IndexCount = cluster.IndexCount;
+                outRanges.push_back( clusters.Ranges[ref.RangeIndex] );
             }
-
-            sink.push_back( range );
         } );
 
-    if ( hits.empty() ) {
+    if ( !merge ) {
         return true;
     }
 
     // Merge exactly-adjacent ranges per mesh (clusters are contiguous in index-buffer order - see
     // ClusterWorldMeshTriangles), same rule as D3D12's CoalesceWorldDepthCommands.
-    std::ranges::sort( hits, []( const MeshDrawRange& a, const MeshDrawRange& b ) {
-        return a.Mesh != b.Mesh ? std::less<>{}( a.Mesh, b.Mesh ) : a.IndexOffset < b.IndexOffset;
-    } );
-
-    MeshDrawRange run = hits[0];
-    for ( size_t i = 1; i < hits.size(); ++i ) {
-        const MeshDrawRange& next = hits[i];
-        if ( next.Mesh == run.Mesh && run.IndexOffset + run.IndexCount == next.IndexOffset ) {
-            run.IndexCount += next.IndexCount;
-        } else {
-            outRanges.push_back( run );
-            run = next;
+    MeshDrawRange run;   // Mesh is null until the first hit
+    for ( size_t word = 0; word < hits.size(); ++word ) {
+        for ( uint32_t bits = hits[word]; bits; bits &= bits - 1 ) {
+            const MeshDrawRange& next = clusters.Ranges[word * 32 + std::countr_zero( bits )];
+            if ( next.Mesh == run.Mesh && run.IndexOffset + run.IndexCount == next.IndexOffset ) {
+                run.IndexCount += next.IndexCount;
+            } else {
+                if ( run.Mesh ) outRanges.push_back( run );
+                run = next;
+            }
         }
     }
-    outRanges.push_back( run );
+    if ( run.Mesh ) outRanges.push_back( run );
     return true;
 }
 

@@ -7,12 +7,26 @@
 #include "WorldMeshSection.h"
 #include "ShoreField.h"
 
+/** One leaf of the world-mesh cluster BVH: a WorldMeshInfo::Clusters[] entry, or the whole mesh when it was too
+    small to be clustered (see WORLD_MESH_CLUSTER_MIN_TRIANGLES). */
+struct WorldMeshClusterRef {
+    DirectX::BoundingBox Bounds{};
+    DirectX::XMFLOAT3 Center{};
+    uint32_t RangeIndex = 0;   // its draw range in WorldMeshClusterBVH::Ranges
+};
+
+/** The tree and its leaves' draw ranges, sorted by (mesh, index offset). Built and dropped as one. */
+struct WorldMeshClusterBVH {
+    SpatialBVH::BuildResult<WorldMeshClusterRef> Tree;
+    std::vector<MeshDrawRange> Ranges;
+};
+
 /** GothicAPI's container members. Kept out of GothicAPI.h so only the TUs that touch them pay for
     instantiating these maps; include this only where the containers themselves are needed. */
 struct GothicAPIState {
     TransparencyQueue TransparencyQueueData;
     BspPortalCuller PortalCuller;
-    SpatialBVH::BuildResult<GothicAPI::WorldMeshClusterRef> WorldMeshClusterTree;
+    WorldMeshClusterBVH WorldMeshClusters;
 
     std::map<zCTexture*, std::vector<ParticleInstanceInfo>> FrameParticles;
     std::map<zCTexture*, ParticleRenderInfo> FrameParticleInfo;

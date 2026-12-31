@@ -52,6 +52,8 @@ void D3D12ShadowMap::Attach( D3D12GraphicsEngine& engine ) {
 
 using namespace DirectX;
 
+extern float vobAnimation_WindStrength;   // WindAnimation.cpp
+
 namespace {
     constexpr const char* Shadermodel_PS = "ps_6_6";
     constexpr const char* Shadermodel_VS = "vs_6_6";
@@ -110,6 +112,32 @@ namespace {
         const float shadowDistance = 8000 + (12000.0f * std::max( 0.1f, rs.WorldShadowRangeScale ));
         // The third cascade gets no small casters. With fewer cascades the last one starts too close to drop them.
         return { std::max( 20000.0f, shadowDistance ), cascade == 2 ? 0.0f : std::max( 18000.0f, shadowDistance ) };
+    }
+
+    // Units per second a morph mesh of this size moves its vertices: the game's flags peak at 1.2 m/s, and something
+    // as large as windmill sails turns faster at the tips.
+    float MorphSpeed( float meshSize ) { return std::max( 125.0f, 0.15f * meshSize ); }
+
+    // Units a tree top sways per unit of wind time: Wind.hlsl's amplitude (16) times its steepest wave (1.17) for a
+    // wind strength of 0.5, the highest a swaying tree has in Gothic 2's NewWorld.
+    constexpr float kTreeSwaySpeed = 9.4f;
+
+    // At most how far a vertex of this instance came since the last frame: the way of the box centre plus the turn
+    // around it (the Frobenius norm of a small rotation's difference is sqrt(2) times its angle).
+    float InstanceMotion( const VobInstanceInfo& vii, const MeshVisualInfo& visual ) {
+        const Affine3x4& now = vii.world;
+        const Affine3x4& prev = vii.prevWorld;
+        if ( memcmp( &now, &prev, sizeof( now ) ) == 0 ) return 0.0f;
+        const XMFLOAT3 center = { ( visual.BBox.Min.x + visual.BBox.Max.x ) * 0.5f, ( visual.BBox.Min.y + visual.BBox.Max.y ) * 0.5f,
+            ( visual.BBox.Min.z + visual.BBox.Max.z ) * 0.5f };
+        float waySq = 0.0f, turnSq = 0.0f;
+        for ( int r = 0; r < 3; ++r ) {
+            const float x = now.m[r][0] - prev.m[r][0], y = now.m[r][1] - prev.m[r][1], z = now.m[r][2] - prev.m[r][2];
+            const float way = x * center.x + y * center.y + z * center.z + now.m[r][3] - prev.m[r][3];
+            waySq += way * way;
+            turnSq += x * x + y * y + z * z;
+        }
+        return sqrtf( waySq ) + sqrtf( turnSq * 0.5f ) * visual.MeshSize * 0.5f;
     }
 }
 
@@ -733,8 +761,9 @@ void D3D12ShadowMap::ComputeCascadeMatrices() {
 	for ( UINT c = 0; c < kShadowCascades; ++c ) {
 		m_ShouldUpdateCascade[c] = true;
 		// A cascade skipped last frame holds stale depth, so it may not be frozen
-		mayFreeze[c] = lazyUpdate && c >= kSkeletalShadowCascades && c == lastCascade && !m_CascadeHasAnimatedCaster[c]
-			&& !m_CascadeSkipped[c] && ( m_LazyFrameCounter % kLazyLastCascadeInterval ) != 0;
+		mayFreeze[c] = lazyUpdate && c >= kSkeletalShadowCascades && c == lastCascade && !m_CascadeSkipped[c]
+			&& ( m_LazyFrameCounter % kLazyLastCascadeInterval ) != 0
+			&& m_CascadeCasterMotion[c] * kLazyLastCascadeInterval <= kLazyMaxStepTexels * m_CascadeTexelWorld[c];
 	}
 	m_CascadeMatricesValid = true;
 
@@ -1035,7 +1064,7 @@ void D3D12ShadowMap::Prepare() {
 	for ( UINT c = 0; c < kShadowCascades; ++c ) m_E->m_ShadowListRecorded[c] = false;
 	m_SceneCasters = false;
 	m_WorldGpu = false;
-	for ( bool& a : m_SceneAnimatedCaster ) a = false;
+	for ( float& size : m_SceneMorphSize ) size = 0.0f;
 if ( !m_E->m_FrameOpen || !m_Map || !m_CasterWorldPSO || !m_DsvHeap || !m_E->m_Pipelines.World.RootSig )
 		return;
 
@@ -1197,7 +1226,7 @@ if ( !m_E->m_FrameOpen || !m_Map || !m_CasterWorldPSO || !m_DsvHeap || !m_E->m_P
 			const float mobRadius = c < kSkeletalShadowCascades ? rsA.SkeletalMeshDrawRadius : 0.0f;
 			views[c] = { m_CascadeCullViewProj[c], minTexels > 0.0f ? m_CascadeTexelWorld[c] * minTexels : 0.0f,
 				radii.Outdoor, radii.Small, mobRadius, static_cast<int>( c ) >= firstLod, m_ShouldUpdateCascade[c] };
-			m_SceneAnimatedCaster[c] = views[c].Active && m_E->m_GpuScene->AnyAnimatedCasterIn( m_CascadeFrustum[c] );
+			m_SceneMorphSize[c] = views[c].Active ? m_E->m_GpuScene->LargestAnimatedCasterIn( m_CascadeFrustum[c] ) : 0.0f;
 			// The cull box is wider than the slice, so the edges' normals scale with it.
 			const float widen = 1.0f + 2.0f * rsA.DebugSettings.ShadowCascades.ExtendBack / std::max( 1.0f, m_CascadeTexelWorld[c] * m_MapSize );
 			for ( UINT k = 0; k < 2; ++k ) {
@@ -1317,7 +1346,14 @@ void D3D12ShadowMap::BuildCascade( UINT cascade ) {
 	const UINT c = cascade;
 	const UINT frame = m_E->m_FrameIndex;
 	m_VobDrawCount[c] = 0;
-	m_CascadeHasAnimatedCaster[c] = m_SceneAnimatedCaster[c];
+	// How fast the casters move, for the lazy freeze - see m_CascadeCasterMotion. Sway counts for every cascade: the
+	// GPU scene does not report which trees it drew.
+	const bool wind = Engine::GAPI->GetRendererState().RendererSettings.WindQuality == GothicRendererSettings::WIND_QUALITY_ADVANCED;
+	const float frameSeconds = std::max( 0.0f, Engine::GAPI->GetFrameTimeSec() );
+	const float minCasterSize = kLazyMinCasterTexels * m_CascadeTexelWorld[c];
+	float motion = wind ? kTreeSwaySpeed * vobAnimation_WindStrength * ( m_E->m_WindBuffer.globalTime - m_E->m_WindBuffer.prevGlobalTime ) : 0.0f;
+	if ( m_SceneMorphSize[c] >= minCasterSize ) motion = std::max( motion, MorphSpeed( m_SceneMorphSize[c] ) * frameSeconds );
+	m_CascadeCasterMotion[c] = motion;
 	m_SkelDrawCount[c] = 0;
 	m_SkelBatchCount[c] = m_SkelOpaqueBatchCount[c] = 0;
 	m_AttachDrawCount[c] = 0;
@@ -1329,15 +1365,18 @@ void D3D12ShadowMap::BuildCascade( UINT cascade ) {
 	thread_local std::vector<FrameVobUpload> cascadeUploads;
 	cascadeUploads.clear();
 	if ( !m_E->UploadVobs( PassVobs[c].buckets, cascadeUploads, c ) ) return;
-	// A per-frame-deformed caster must keep this cascade out of the lazy freeze - see
-	// m_CascadeHasAnimatedCaster. Read-only on Gothic state, so it is safe from a pool thread.
-	for ( const FrameVobUpload& up : cascadeUploads ) {
-		if ( !up.visual || !up.visual->MorphMeshVisual ) continue;
-		if ( reinterpret_cast<zCMorphMesh*>( up.visual->MorphMeshVisual )->GetNumAniChannels() > 0 ) {
-			m_CascadeHasAnimatedCaster[c] = true;
-			break;
-		}
+	// The uploads are the non-empty buckets in order. Read-only on Gothic state, so it is safe from a pool thread.
+	size_t upload = 0;
+	for ( const RenderBucket& bucket : PassVobs[c].buckets ) {
+		if ( bucket.instances.empty() ) continue;
+		if ( upload == cascadeUploads.size() ) break;   // the instance ring was full
+		const MeshVisualInfo* visual = cascadeUploads[upload++].visual;
+		if ( !visual || visual->MeshSize < minCasterSize ) continue;
+		if ( visual->MorphMeshVisual && reinterpret_cast<zCMorphMesh*>( visual->MorphMeshVisual )->GetNumAniChannels() > 0 )
+			motion = std::max( motion, MorphSpeed( visual->MeshSize ) * frameSeconds );
+		for ( const VobInstanceInfo& vii : bucket.instances ) motion = std::max( motion, InstanceMotion( vii, *visual ) );
 	}
+	m_CascadeCasterMotion[c] = motion;
 	// GPU-driven VOB casters (P2.12): build this cascade's command set from the uploads (diffuse-only
 	// material resolution — the void PSShadowClipBindless just alpha-clips), submitted as ONE
 	// ExecuteIndirect by RecordCascade. Same command signature/PSO family as the main-view VOB pass;

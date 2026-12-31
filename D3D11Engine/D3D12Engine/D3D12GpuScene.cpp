@@ -151,16 +151,17 @@ UINT D3D12GpuScene::ReadyVisualCount() const {
 }
 
 
-bool D3D12GpuScene::AnyAnimatedCasterIn( const Frustum& f ) const {
+float D3D12GpuScene::LargestAnimatedCasterIn( const Frustum& f ) const {
+    float largest = 0.0f;
     for ( const uint32_t slot : m_MorphSlots ) {
         const VobInfo* vi = m_SlotVob[slot];
         if ( !vi || m_SlotState[slot] != kSlotLive ) continue;
         const MeshVisualInfo* info = m_Visuals[m_SlotVisual[slot]].Info;
-        if ( !info ) continue;   // destroyed (ForgetVisual)
+        if ( !info || info->MeshSize <= largest ) continue;   // null = destroyed (ForgetVisual)
         auto* morph = reinterpret_cast<zCMorphMesh*>( info->MorphMeshVisual );
-        if ( morph && morph->GetNumAniChannels() > 0 && f.Intersects( vi->LastRenderBBox ) ) return true;
+        if ( morph && morph->GetNumAniChannels() > 0 && f.Intersects( vi->LastRenderBBox ) ) largest = info->MeshSize;
     }
-    return false;
+    return largest;
 }
 
 

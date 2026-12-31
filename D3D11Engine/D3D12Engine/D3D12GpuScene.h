@@ -143,8 +143,8 @@ public:
     Rhi::Resource* CasterArgs() const { return m_CasterArgs.Get(); }
     UINT64 CasterArgsStride() const { return m_CasterArgsStride; }
     Rhi::Resource* CasterArgCount() const { return m_CasterArgCount.Get(); }
-    /** A morph-animated static caster intersects f, so a lazily updated cascade must not freeze. Main thread. */
-    bool AnyAnimatedCasterIn( const Frustum& f ) const;
+    /** MeshSize of the largest morph-animated static caster in f, 0 = none: a lazily updated cascade asks. Main thread. */
+    float LargestAnimatedCasterIn( const Frustum& f ) const;
 
     // Point-light bakes: per view a packed instance region, the per-visual { count, first } pairs (and the
     // region's fill counter behind them), the cube command lists and their two counts.

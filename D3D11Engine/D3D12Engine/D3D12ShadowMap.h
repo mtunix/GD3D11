@@ -278,21 +278,18 @@ private:
     UINT m_AttachOpaqueDrawCount[kShadowCascades] = {};
     bool m_SkelArgsOverflowLogged = false;   // log-once; a racing second log line is harmless
 
-    // Lazy cascade update (parity with D3D11ShadowMap's RendererSettings.DebugSettings.ShadowCascades.
-    // LazyCascadeUpdate): the LAST cascade covers the whole world and is by far the most expensive to cull and
-    // record, while also being the one where a two-frame-old shadow is least visible (it starts thousands of
-    // units out, at a couple of texels per caster). So it only refreshes every kLazyLastCascadeInterval-th
-    // frame; on the other frames its matrices, its frustum and its depth slice are all left exactly as they
-    // were, and the whole cull -> build -> record chain for it is skipped. Only valid because each cascade owns
-    // its own array slice and clears it itself in RecordCascade — skipping the record simply preserves the
-    // contents (this is why D3D11 has to disable the same optimization on its atlas path, which clears wholesale).
+    // LazyCascadeUpdate: the last cascade is redrawn every kLazyLastCascadeInterval-th frame. In between it keeps its
+    // matrices, frustum and depth slice, and its whole cull -> build -> record chain is skipped.
     static constexpr size_t kLazyLastCascadeInterval = 3;
+    // ...but every frame while a caster of at least kLazyMinCasterTexels moves its shadow by more than
+    // kLazyMaxStepTexels between two redraws. The filter is 4 to 8 texels wide, so a smaller step does not show.
+    static constexpr float kLazyMaxStepTexels = 1.0f;
+    static constexpr float kLazyMinCasterTexels = 80.0f;
     size_t m_LazyFrameCounter = 0;
     bool m_ShouldUpdateCascade[kShadowCascades] = {};   // resolved in ComputeCascadeMatrices, read everywhere else
-    // Set by BuildCascade when the cascade holds an .MMS with a live morph channel. Such a caster is
-    // re-deformed every frame, so freezing the cascade leaves its depth describing a shape the main view no
-    // longer draws. Latched one frame late: written by the cascade's own job, read after WaitCascadeJobs.
-    bool m_CascadeHasAnimatedCaster[kShadowCascades] = {};
+    // World units per frame the fastest of those casters moved when the cascade was last drawn: morph meshes, moving
+    // vobs, trees in the wind. Written by the cascade's own job, read by the next frame's ComputeCascadeMatrices.
+    float m_CascadeCasterMotion[kShadowCascades] = {};
     bool m_CascadeMatricesValid = false;                // first frame (and after a Resize) nothing may be frozen
     // [Shadows] NumShadowCascades, clamped to kShadowCascades. Slots 0..m_NumCascades-1 are in use, the last of them
     // reaches the full shadow distance.
@@ -312,7 +309,7 @@ private:
     // The GPU world culled its casters into this frame's cascades (D3D12GpuWorld views 1..3), so Phase A builds no
     // CPU world caster set. Resolved before the jobs launch.
     bool m_WorldGpu = false;
-bool m_SceneAnimatedCaster[kShadowCascades] = {};   // a scene caster with a live morph channel, per cascade
+    float m_SceneMorphSize[kShadowCascades] = {};   // largest scene caster with a live morph channel, per cascade
 
     bool m_CullingPending = false;   // cascade jobs are in flight and must be joined before the results are read
     bool m_RecordedInJob = false;    // this frame's jobs also RECORDED (not just culled/built) — see RecordedInJob()

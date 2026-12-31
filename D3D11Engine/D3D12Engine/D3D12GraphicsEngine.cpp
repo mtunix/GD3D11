@@ -349,6 +349,8 @@ XRESULT D3D12GraphicsEngine::Init() {
     // is waited for, one nobody started yet is compiled by the pass that needs it.
     D3D12ShaderBackend::SetMsaaReplay( static_cast<uint32_t>( Engine::GAPI->GetRendererState().RendererSettings.MSAASamples ) );
     D3D12ShaderBackend::FreezeSettings( Engine::GAPI->GetRendererState().RendererSettings );
+    // The pipelines below check the same includes against the cache: keep them in memory until Init is done
+    const D3D12ShaderBackend::SourceHold holdSources;
     m_ShaderBackend.StartPrecompile( "startup", false, D3D12ShaderBackend::CompiledSettingsKey() );
     LogAddressSpace( "init: after descriptor heaps, texture pool and transient arena", false );
     m_Rhi->SetMaterialSampler( D3D12RootLayout::MaterialSampler( m_AppliedMipLodBias, m_AppliedAnisotropy ) );   // before the root signatures

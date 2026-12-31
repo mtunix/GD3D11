@@ -115,9 +115,8 @@ public:
         const char* Reason = "";
     };
 
-    // Starts the workers and returns true, or returns false when there is nothing to do (no manifest yet, or a
-    // batch is already running). `background` lowers the thread priority and leaves cores free for the game.
-    // Main thread only: it reads the shader sources (VDFS is not thread-safe) before the workers start.
+    // Main thread only (reads the sources). False without a manifest or while a batch runs, whose sources it reads
+    // again: a reload always sees edited files. `background` lowers the priority and leaves cores to the game.
     bool StartPrecompile( const char* reason, bool background, uint32_t settingsKey );
     // Blocks until the running batch (if any) is finished.
     static void WaitForPrecompile();
@@ -137,6 +136,13 @@ public:
     // pipeline build that follows it compiles the same shaders from the cache and must not go back to VDFS from a
     // worker thread). Release when the whole reload is finished.
     static void HoldSources( bool hold );
+    /** HoldSources for a scope with several ways out. Does not nest. */
+    struct SourceHold {
+        SourceHold() { HoldSources( true ); }
+        ~SourceHold() { HoldSources( false ); }
+        SourceHold( const SourceHold& ) = delete;
+        SourceHold& operator=( const SourceHold& ) = delete;
+    };
 
     // The pipeline-creation stage that follows a precompile batch on a reload (the engine builds the new pipeline
     // set on a worker thread and swaps it in). Progress for the overlay; steps are the engine's passes.

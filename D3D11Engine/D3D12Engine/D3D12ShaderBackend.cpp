@@ -249,6 +249,8 @@ namespace {
         return s_store;
     }
 
+    bool HashShaderSource( const std::string& fileName, uint64_t& outHash );
+
     /** Reads the entry, re-hashes every recorded #include and, if they all still match, hands back the
         stored DXIL/SPIR-V. Any inconsistency (including a truncated/corrupt record) is just a miss. */
     bool TryLoadCachedBlob( SqliteBlobStore& store, uint64_t key, ID3DBlob** ppCode ) {
@@ -272,9 +274,9 @@ namespace {
             if ( !in.ReadString( name, nameLen ) ) return false;
             if ( !in.ReadPod( storedHash ) ) return false;
 
-            std::string depSource;
-            if ( !D3D12ShaderBackend::LoadShaderSource( name, depSource ) ) return false;   // include vanished
-            if ( HashBytes( depSource.data(), depSource.size() ) != storedHash ) return false;   // include edited
+            uint64_t hash = 0;
+            if ( !HashShaderSource( name, hash ) ) return false;   // include vanished
+            if ( hash != storedHash ) return false;   // include edited
         }
 
         uint32_t blobSize = 0;
@@ -504,28 +506,66 @@ namespace {
 }
 
 namespace {
-    // While a precompile batch runs, the main thread has already read every source it needs (the manifest's shader
-    // files and, textually, their #includes) into this overlay, so the workers never touch VDFS. A name the overlay
-    // lacks falls through to a real load, serialized by g_SourceIoMutex. The overlay only lives for one batch, so a
-    // shader edited between batches is always re-read.
+    // The shader files of a precompile batch and what they #include, read by the main thread so the workers never touch
+    // VDFS. Dropped with the batch or HoldSources, so edits are seen; a missing name is loaded under g_SourceIoMutex.
+    struct OverlaySource {
+        std::string Text;
+        uint64_t Hash = 0;   // HashBytes of Text, as ShaderDeps records it
+    };
+    using SourceMap = std::unordered_map<std::string, OverlaySource>;   // by SourceKey
     std::mutex g_OverlayMutex;
-    std::unordered_map<std::string, std::string> g_Overlay;
+    SourceMap g_Overlay;
     std::atomic<bool> g_OverlayActive{ false };
     std::mutex g_SourceIoMutex;
 
     bool LoadShaderSourceImpl( const std::string& fileName, std::string& outSource, bool warnIfMissing );
+
+    // One spelling per file: DXC asks for "include\..\..\include\x.h" where the sources say "../include/x.h".
+    std::string SourceKey( std::string_view name ) {
+        std::string key;
+        key.reserve( name.size() );
+        for ( size_t at = 0; at < name.size(); ) {
+            const size_t end = std::min( name.find_first_of( "/\\", at ), name.size() );
+            const std::string_view part = name.substr( at, end - at );
+            at = end + 1;
+            if ( part.empty() || part == "." ) continue;
+            const size_t slash = key.rfind( '\\' );
+            const size_t last = slash == std::string::npos ? 0 : slash + 1;
+            if ( part == ".." && !key.empty() && key.compare( last, std::string::npos, ".." ) != 0 ) {
+                key.resize( last ? last - 1 : 0 );
+                continue;
+            }
+            if ( !key.empty() ) key += '\\';
+            key += part;
+        }
+        return key;
+    }
+
+    /** Calls use( source ) under the lock when the overlay holds the file. */
+    template <typename Use>
+    bool WithOverlaySource( const std::string& fileName, Use&& use ) {
+        if ( !g_OverlayActive.load( std::memory_order_acquire ) ) return false;
+        const std::string key = SourceKey( fileName );
+        std::lock_guard<std::mutex> lock( g_OverlayMutex );
+        const auto it = g_Overlay.find( key );
+        if ( it == g_Overlay.end() ) return false;
+        use( it->second );
+        return true;
+    }
+
+    /** The content hash of a source, without copying its text out of the overlay. */
+    bool HashShaderSource( const std::string& fileName, uint64_t& outHash ) {
+        if ( WithOverlaySource( fileName, [&]( const OverlaySource& s ) { outHash = s.Hash; } ) ) return true;
+        std::string source;
+        if ( !LoadShaderSourceImpl( fileName, source, true ) ) return false;
+        outHash = HashBytes( source.data(), source.size() );
+        return true;
+    }
 }
 
 bool D3D12ShaderBackend::LoadShaderSource( const std::string& fileName, std::string& outSource ) {
-    if ( g_OverlayActive.load( std::memory_order_acquire ) ) {
-        std::lock_guard<std::mutex> lock( g_OverlayMutex );
-        const auto it = g_Overlay.find( fileName );
-        if ( it != g_Overlay.end() ) {
-            outSource = it->second;
-            return true;
-        }
-    }
-    return LoadShaderSourceImpl( fileName, outSource, true );
+    return WithOverlaySource( fileName, [&]( const OverlaySource& s ) { outSource = s.Text; } )
+        || LoadShaderSourceImpl( fileName, outSource, true );
 }
 
 namespace {
@@ -1133,17 +1173,16 @@ namespace {
     }
 
     // Reads `name` (and, textually, what it #includes) into `out`. A candidate that does not exist is skipped
-    // silently: an #include inside a comment must not produce a warning.
-    void PrimeSource( const std::string& name, std::unordered_map<std::string, std::string>& out, int depth ) {
-        if ( depth > 8 || out.count( name ) ) return;
+    // silently: an #include inside a comment must not produce a warning. True when `out` holds the file.
+    bool PrimeSource( const std::string& name, SourceMap& out, int depth ) {
+        const std::string key = SourceKey( name );
+        if ( out.contains( key ) ) return true;
         std::string src;
-        if ( !LoadShaderSourceImpl( name, src, false ) ) return;
-        const std::string dir = [&] {
-            const size_t slash = name.find_last_of( "/\\" );
-            return slash == std::string::npos ? std::string() : name.substr( 0, slash + 1 );
-        }();
-        auto it = out.emplace( name, std::move( src ) ).first;
-        const std::string& text = it->second;
+        if ( depth > 8 || key.empty() || !LoadShaderSourceImpl( key, src, false ) ) return false;
+        const uint64_t hash = HashBytes( src.data(), src.size() );
+        const size_t slash = key.rfind( '\\' );
+        const std::string dir = slash == std::string::npos ? std::string() : key.substr( 0, slash + 1 );
+        const std::string& text = out.emplace( key, OverlaySource{ std::move( src ), hash } ).first->second.Text;
         size_t p = 0;
         while ( ( p = text.find( "#include", p ) ) != std::string::npos ) {
             p += 8;
@@ -1152,23 +1191,33 @@ namespace {
             const char close = text[p] == '"' ? '"' : '>';
             const size_t e = text.find( close, p + 1 );
             if ( e == std::string::npos ) break;
-            std::string inc = text.substr( p + 1, e - p - 1 );
+            const std::string inc = text.substr( p + 1, e - p - 1 );
             p = e + 1;
-            while ( inc.rfind( "./", 0 ) == 0 || inc.rfind( ".\\", 0 ) == 0 ) inc.erase( 0, 2 );
-            if ( inc.empty() ) continue;
-            // `beside` is built before recursing, while `inc` is still untouched.
-            const std::string beside = dir + inc;
-            PrimeSource( inc, out, depth + 1 );
-            if ( !dir.empty() ) PrimeSource( beside, out, depth + 1 );
+            // Beside the including file first, as DXC looks it up
+            if ( dir.empty() || !PrimeSource( dir + inc, out, depth + 1 ) ) PrimeSource( inc, out, depth + 1 );
         }
+        return true;
     }
 
-    std::atomic<bool> g_HoldSources{ false };
+    SourceMap ReadSources( const std::vector<ShaderJob>& jobs ) {
+        SourceMap sources;
+        PrimeSource( "include/HeapCheck.hlsl", sources, 0 );
+        for ( const ShaderJob& j : jobs ) PrimeSource( j.File, sources, 0 );
+        return sources;
+    }
 
-    void DropOverlay() {
-        std::lock_guard<std::mutex> lock( g_OverlayMutex );
+    bool g_HoldSources = false;   // under g_OverlayMutex, as is the end of a batch: whoever lets go last frees the sources
+
+    void DropUnusedSourcesLocked() {
+        if ( g_HoldSources || g_Batch.Active.load() ) return;
         g_OverlayActive.store( false, std::memory_order_release );
-        g_Overlay.clear();
+        SourceMap().swap( g_Overlay );
+    }
+
+    void EndBatch() {
+        std::lock_guard<std::mutex> lock( g_OverlayMutex );
+        g_Batch.Active.store( false, std::memory_order_release );
+        DropUnusedSourcesLocked();
     }
 
     std::atomic<bool> g_PipeActive{ false };
@@ -1177,7 +1226,6 @@ namespace {
     std::atomic<uint32_t> g_PipeLastTotal{ 48 };   // what the previous build counted: the bar's guess for this one
 
     void FinishBatch() {
-        if ( !g_HoldSources.load() ) DropOverlay();
         // A shader that fails here leaves the manifest; the engine's own compile adds it back once it builds again
         std::vector<std::string> failed;
         { std::lock_guard<std::mutex> lock( g_Batch.FailedMutex ); failed.swap( g_Batch.Failed ); }
@@ -1196,7 +1244,7 @@ namespace {
         Logging::Inf( "D3D12 shader precompile ({}): {}/{} shaders ready, {} compiled, {} ms.{}", g_Batch.Reason.load(),
             done, total, g_Batch.Compiled.load(), static_cast<long long>( NowMs() - g_Batch.StartMs.load() ),
             g_Batch.Cancel.load() ? " (cancelled)" : "" );
-        g_Batch.Active.store( false, std::memory_order_release );
+        EndBatch();
     }
 }
 
@@ -1234,7 +1282,15 @@ void D3D12ShaderBackend::PrecompileWorker( ShaderIL il, bool background ) {
 }
 
 bool D3D12ShaderBackend::StartPrecompile( const char* reason, bool background, uint32_t settingsKey ) {
-    if ( g_Batch.Active.load() ) return false;
+    if ( g_Batch.Active.load() ) {
+        // The running batch may have read its sources before an edit this caller is after
+        SourceMap fresh = ReadSources( g_Batch.Jobs );
+        std::lock_guard<std::mutex> lock( g_OverlayMutex );
+        g_Overlay = std::move( fresh );
+        g_OverlayActive.store( true, std::memory_order_release );
+        DropUnusedSourcesLocked();   // the batch may have ended meanwhile
+        return false;
+    }
     JoinBatchThreads();   // a finished batch's threads
 
     EnsureManifestLoaded( m_IL );
@@ -1249,20 +1305,12 @@ bool D3D12ShaderBackend::StartPrecompile( const char* reason, bool background, u
     if ( jobs.empty() ) return false;
 
     // Read every source on this thread (see g_Overlay), dropping the jobs whose shader file no longer exists.
-    std::unordered_map<std::string, std::string> sources;
-    PrimeSource( "include/HeapCheck.hlsl", sources, 0 );
-    size_t dropped = 0;
-    jobs.erase( std::remove_if( jobs.begin(), jobs.end(), [&]( const ShaderJob& j ) {
-        PrimeSource( j.File, sources, 0 );
-        const bool gone = sources.count( j.File ) == 0;
-        dropped += gone ? 1 : 0;
-        return gone;
-    } ), jobs.end() );
+    SourceMap sources = ReadSources( jobs );
+    const auto gone = [&]( const ShaderJob& j ) { return !sources.contains( SourceKey( j.File ) ); };
+    const size_t dropped = std::erase_if( jobs, gone );
     if ( dropped ) {
         std::lock_guard<std::mutex> lock( g_ManifestMutex );
-        g_Manifest.erase( std::remove_if( g_Manifest.begin(), g_Manifest.end(), [&]( const ShaderJob& j ) {
-            return sources.count( j.File ) == 0;
-        } ), g_Manifest.end() );
+        std::erase_if( g_Manifest, gone );
         g_ManifestIds.clear();
         for ( const ShaderJob& j : g_Manifest ) g_ManifestIds.insert( JobLine( j ) );
         g_ManifestDirty = true;
@@ -1300,10 +1348,7 @@ bool D3D12ShaderBackend::StartPrecompile( const char* reason, bool background, u
     } catch ( const std::system_error& ) {
         // Out of threads: whatever started finishes the batch; with none, give up and let the engine compile inline.
         if ( g_Batch.Threads.empty() ) {
-            g_Batch.Active.store( false, std::memory_order_release );
-            std::lock_guard<std::mutex> lock( g_OverlayMutex );
-            g_OverlayActive.store( false, std::memory_order_release );
-            g_Overlay.clear();
+            EndBatch();
             return false;
         }
         g_Batch.WorkersLeft.fetch_sub( count - static_cast<unsigned>( g_Batch.Threads.size() ) );
@@ -1359,8 +1404,9 @@ void D3D12ShaderBackend::SaveManifest() {
 }
 
 void D3D12ShaderBackend::HoldSources( bool hold ) {
-    g_HoldSources.store( hold );
-    if ( !hold && !g_Batch.Active.load() ) DropOverlay();
+    std::lock_guard<std::mutex> lock( g_OverlayMutex );
+    g_HoldSources = hold;
+    DropUnusedSourcesLocked();
 }
 
 void D3D12ShaderBackend::BeginPipelineBuild() {

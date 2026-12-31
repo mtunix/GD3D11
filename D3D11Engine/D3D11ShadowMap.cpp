@@ -244,6 +244,52 @@ static void CalculateCascadeMatrices(
         Engine::GAPI->GetRendererState().RendererSettings.DebugSettings.ShadowCascades.ExtendSide );
 }
 
+/** One box around the culling boxes of all updated cascades, along the light axes of the widest one. */
+static Frustum BuildCasterVolume( const std::array<CameraReplacement, MAX_CSM_CASCADES>& cascades,
+    const std::array<bool, MAX_CSM_CASCADES>& updated, int numCascades ) {
+    // The cascades test a VOB's bounding sphere, the collection its box. With the boxes grown by the largest sphere
+    // radius (Gothic 2's big trees), a centre the cascades accept is always inside.
+    constexpr float kMaxCasterRadius = 3500.0f;
+
+    int widest = -1;
+    for ( int i = 0; i < numCascades; ++i ) {
+        if ( !updated[i] ) continue;
+        if ( !cascades[i].frustum.UsesPlaneFrustum() ) return Frustum::AlwaysContainingFrustum();
+        widest = i;
+    }
+    if ( widest < 0 ) return Frustum::AlwaysContainingFrustum();
+
+    const XMMATRIX view = XMMatrixTranspose( XMLoadFloat4x4( &cascades[widest].ViewReplacement ) );
+    XMVECTOR volumeMin = XMVectorReplicate( FLT_MAX );
+    XMVECTOR volumeMax = XMVectorReplicate( -FLT_MAX );
+    for ( int i = 0; i <= widest; ++i ) {
+        if ( !updated[i] ) continue;
+        // A box is the sum of its extents along its own axes; the last cascade smooths its light on its own, so
+        // those can be turned against the view. Planes come in pairs: +axis (w = -max), -axis (w = min).
+        const auto& planes = cascades[i].frustum.GetPlanes();
+        XMVECTOR boxMin = view.r[3];
+        XMVECTOR boxMax = view.r[3];
+        for ( int axis = 0; axis < 3; ++axis ) {
+            const XMFLOAT4& plane = planes[axis * 2];
+            const XMVECTOR dir = XMVector3TransformNormal( XMVectorSet( plane.x, plane.y, plane.z, 0.0f ), view );
+            const XMVECTOR a = XMVectorScale( dir, planes[axis * 2 + 1].w - kMaxCasterRadius );
+            const XMVECTOR b = XMVectorScale( dir, kMaxCasterRadius - plane.w );
+            boxMin = XMVectorAdd( boxMin, XMVectorMin( a, b ) );
+            boxMax = XMVectorAdd( boxMax, XMVectorMax( a, b ) );
+        }
+        volumeMin = XMVectorMin( volumeMin, boxMin );
+        volumeMax = XMVectorMax( volumeMax, boxMax );
+    }
+
+    XMFLOAT3 lo, hi;
+    XMStoreFloat3( &lo, volumeMin );
+    XMStoreFloat3( &hi, volumeMax );
+    Frustum volume;
+    volume.BuildOrthographic( view * XMMatrixTranslation( -0.5f * ( lo.x + hi.x ), -0.5f * ( lo.y + hi.y ), 0.0f ),
+        hi.x - lo.x, hi.y - lo.y, lo.z, hi.z );
+    return volume.IsValid() ? volume : Frustum::AlwaysContainingFrustum();
+}
+
 D3D11ShadowMap::D3D11ShadowMap() {
     
 }
@@ -766,53 +812,9 @@ XRESULT D3D11ShadowMap::PrepareRender()
         return XR_SUCCESS;
     }
 
-    // Build a conservative culling volume that covers all cascades rendered this frame.
-    Frustum frustum = Frustum::AlwaysContainingFrustum();
-    if ( isOutdoor && numCascades > 0 ) {
-        int lastUpdatedCascade = 0;
-        for ( int cascadeIdx = 0; cascadeIdx < numCascades; ++cascadeIdx ) {
-            if ( m_ShouldUpdateCascade[cascadeIdx] ) {
-                lastUpdatedCascade = cascadeIdx;
-            }
-        }
-
-        std::array<XMFLOAT3, MAX_CSM_CASCADES * 8> combinedCorners = {};
-        size_t combinedCornerCount = 0;
-
-        static constexpr XMFLOAT3 ndcCorners[8] = {
-            XMFLOAT3( -1.0f, -1.0f, 0.0f ), XMFLOAT3( 1.0f, -1.0f, 0.0f ),
-            XMFLOAT3( -1.0f, 1.0f, 0.0f ),  XMFLOAT3( 1.0f, 1.0f, 0.0f ),
-            XMFLOAT3( -1.0f, -1.0f, 1.0f ), XMFLOAT3( 1.0f, -1.0f, 1.0f ),
-            XMFLOAT3( -1.0f, 1.0f, 1.0f ),  XMFLOAT3( 1.0f, 1.0f, 1.0f )
-        };
-
-        for ( int cascadeIdx = 0; cascadeIdx <= lastUpdatedCascade; ++cascadeIdx ) {
-            if ( !m_CascadeCRs[cascadeIdx].frustum.IsValid() ) {
-                continue;
-            }
-
-            const XMMATRIX view = XMMatrixTranspose( XMLoadFloat4x4( &m_CascadeCRs[cascadeIdx].ViewReplacement ) );
-            const XMMATRIX proj = XMMatrixTranspose( XMLoadFloat4x4( &m_CascadeCRs[cascadeIdx].ProjectionReplacement ) );
-            const XMMATRIX invViewProj = XMMatrixInverse( nullptr, XMMatrixMultiply( view, proj ) );
-
-            for ( const XMFLOAT3& ndcCorner : ndcCorners ) {
-                XMVECTOR worldCorner = XMVector3TransformCoord( XMLoadFloat3( &ndcCorner ), invViewProj );
-                XMStoreFloat3( &combinedCorners[combinedCornerCount++], worldCorner );
-            }
-        }
-
-        if ( combinedCornerCount > 0 ) {
-            BoundingSphere combinedSphere;
-            BoundingSphere::CreateFromPoints(
-                combinedSphere,
-                combinedCornerCount,
-                combinedCorners.data(),
-                sizeof( XMFLOAT3 ) );
-            // Keep this conservative because shadow caster expansion can exceed strict cascade bounds.
-            combinedSphere.Radius *= 1.2f;
-            frustum.BuildCubemapFace( XMLoadFloat3( &combinedSphere.Center ), combinedSphere.Radius, 0 );
-        }
-    }
+    // Every caster an updated cascade can accept below lies in this volume.
+    const Frustum frustum = isOutdoor ? BuildCasterVolume( m_CascadeCRs, m_ShouldUpdateCascade, numCascades )
+        : Frustum::AlwaysContainingFrustum();
 
     static std::vector<VobInfo*> potentialCasters;
     static std::vector<VobLightInfo*> _1;

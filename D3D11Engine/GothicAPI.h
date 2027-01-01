@@ -610,8 +610,9 @@ public:
     /** Draws a zCParticleFX */
     void DrawParticleFX( zCVob* source, zCParticleFX* fx, ParticleFrameData& data );
 
-    /** Gets a list of visible decals */
-    void GetVisibleDecalList( std::vector<zCVob*>& decals );
+    /** Gets a list of visible decals, back to front. `reuse` takes this frame's last list again, if there is one and
+        no decal came or went since. */
+    void GetVisibleDecalList( std::vector<zCVob*>& decals, bool reuse = false );
 
     /** Returns a list of visible particle-effects */
     void GetVisibleParticleEffectsList( std::vector<zCVob*>& pfxList );
@@ -1328,6 +1329,7 @@ private:
     /** List of Vobs having a zCParticleFX-Visual */
     std::vector<TrackedVobRef> ParticleEffectVobs;
     std::vector<TrackedVobRef> DecalVobs;
+    uint32_t DecalVobsVersion = 0;   // raised whenever DecalVobs changes
     /** Drops entries whose vob the engine destroyed while still listed (a missed removal). Logs each. */
     void DropDeadEffectRef( std::vector<TrackedVobRef>& list, size_t index, const char* name );
 

@@ -4314,7 +4314,8 @@ XRESULT D3D11GraphicsEngine::OnStartWorldRendering() {
                 return;
             }
             TracyD3D11ZoneCGX( "D3D11GraphicsEngine::Draw ParticleFX #1" );
-            std::vector<zCVob*> decals;
+            static std::vector<zCVob*> decals; // static to get around reallocations
+            decals.clear();
             zCCamera::GetCamera()->Activate();
             // Camera->Activate breaks viewport
             SetViewport( ViewportInfo( 0, 0, GetResolution() ) );
@@ -5403,7 +5404,7 @@ void D3D11GraphicsEngine::CollectTransparencyQueue() {
         // Blended decals only; the lit/alpha-tested ones draw opaque before lighting.
         static std::vector<zCVob*> decals; // static to get around reallocations
         decals.clear();
-        Engine::GAPI->GetVisibleDecalList( decals );
+        Engine::GAPI->GetVisibleDecalList( decals, true );
         for ( zCVob* decal : decals ) {
             if ( static_cast<zCDecal*>( decal->GetVisual() )->IsMultiply() ) continue;   // DrawMultiplyDecals had them
             float distanceSq;
@@ -9216,7 +9217,7 @@ bool D3D11GraphicsEngine::BindShaderForTexture( zCTexture* texture,
 void D3D11GraphicsEngine::DrawMultiplyDecals() {
     static std::vector<zCVob*> decals; // static to get around reallocations
     decals.clear();
-    Engine::GAPI->GetVisibleDecalList( decals );
+    Engine::GAPI->GetVisibleDecalList( decals, true );
     std::erase_if( decals, []( zCVob* vob ) { return !static_cast<zCDecal*>( vob->GetVisual() )->IsMultiply(); } );
     if ( !decals.empty() ) DrawDecalList( decals, false );
 }

@@ -1536,6 +1536,7 @@ void GothicAPI::ResetVobs() {
     DynamicMeshVobs.clear();   // non-owning, aliases VobMap's VobInfo* -- deleted below via VobMap, not here
     State->FloatingVobs.clear();   // likewise
     DecalVobs.clear();
+    ++DecalVobsVersion;
     State->VobsByVisual.clear();
     State->VobsByVisualKey.clear();
     State->SkeletalVobMap.clear();
@@ -2532,15 +2533,27 @@ void GothicAPI::GetVisibleParticleEffectsList( std::vector<zCVob*>& pfxList ) {
     }
 }
 
-static bool DecalSortcmpFunc( const std::pair<zCVob*, float>& a, const std::pair<zCVob*, float>& b ) {
+static bool DecalSortcmpFunc( const std::pair<TrackedVobRef, float>& a, const std::pair<TrackedVobRef, float>& b ) {
     return a.second > b.second; // Back to front
 }
 
 /** Gets a list of visible decals */
-void GothicAPI::GetVisibleDecalList( std::vector<zCVob*>& decals ) {
+void GothicAPI::GetVisibleDecalList( std::vector<zCVob*>& decals, bool reuse ) {
     ZoneScopedN( "GothicAPI::GetVisibleDecalList" );
+    static std::vector<std::pair<TrackedVobRef, float>> decalDistances; // The last list; static to get around reallocations
+    static size_t listFrame = SIZE_MAX;
+    static uint32_t listVersion = 0;
+
+    if ( reuse && listFrame == FrameNumber && listVersion == DecalVobsVersion
+        && std::ranges::all_of( decalDistances, []( const auto& it ) { return it.first.Get() != nullptr; } ) ) {
+        for ( auto const& it : decalDistances ) {
+            if ( it.first.Vob->GetVisual() && it.first.Vob->GetShowVisual() ) decals.push_back( it.first.Vob );
+        }
+        return;
+    }
+    decalDistances.clear();
+
     XMVECTOR camPos = GetCameraPositionXM();
-    static std::vector<std::pair<zCVob*, float>> decalDistances; // Static to get around reallocations
 
     float vVfxRangeSq = RendererState.RendererSettings.VisualFXDrawRadius * RendererState.RendererSettings.VisualFXDrawRadius;
     float dist;
@@ -2561,7 +2574,7 @@ void GothicAPI::GetVisibleDecalList( std::vector<zCVob*>& decals ) {
             continue;
         }
 
-        decalDistances.emplace_back( it, dist );
+        decalDistances.emplace_back( DecalVobs[decalIdx], dist );
     }
 
     // Sort back to front
@@ -2570,10 +2583,11 @@ void GothicAPI::GetVisibleDecalList( std::vector<zCVob*>& decals ) {
     // Put into output list
     decals.reserve(decalDistances.size());
     for ( auto const& it : decalDistances ) {
-        decals.push_back( it.first );
+        decals.push_back( it.first.Vob );
     }
 
-    decalDistances.clear();
+    listFrame = FrameNumber;
+    listVersion = DecalVobsVersion;
 }
 
 /** Called when a material got removed */
@@ -3065,6 +3079,7 @@ void GothicAPI::UnlinkEffectVob( zCVob* vob ) {
     if ( auto dit = std::ranges::find_if( DecalVobs, same ); dit != DecalVobs.end() ) {
         *dit = DecalVobs.back();
         DecalVobs.pop_back();
+        ++DecalVobsVersion;
     }
 }
 
@@ -3379,6 +3394,7 @@ void GothicAPI::OnAddVob( zCVob* vob, zCWorld* world ) {
             break;
         } else if ( ext == ".TGA" ) {
             DecalVobs.emplace_back( vob );
+            ++DecalVobsVersion;
             break;
         }
     }

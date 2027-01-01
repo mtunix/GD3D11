@@ -95,7 +95,6 @@ struct AlphaMeshData {
     MeshInfo* mi;
     MeshVisualInfo* vi;
     unsigned int StartInstanceNum = 0;
-    std::vector<VobInstanceInfo> instances;
 };
 
 class D3D11GraphicsEngine : public D3D11GraphicsEngineBase {
@@ -718,12 +717,13 @@ private:
             bool AlphaTest = false;
         };
 
-        /// Snapshot of a static-mesh visual and its per-frame instance data.
-        /// Avoids reliance on MeshVisualInfo::Instances across shadow-map passes.
+        /// A static-mesh visual and where its instances of this frame are in MainVobInstancingBuffer.
+        /// MeshVisualInfo::Instances itself is cleared and refilled by the shadow-map passes.
         struct CachedVobVisual {
             MeshVisualInfo* Visual = nullptr;
-            std::vector<VobInstanceInfo> Instances;
-            unsigned int                 StartInstanceNum = 0;
+            unsigned int NumInstances = 0;
+            unsigned int StartInstanceNum = 0;
+            uint32_t AlphaPositions = UINT32_MAX;   ///< first of NumInstances in alphaVobPositions; only with a blended mesh
         };
 
         struct SortKeyBuilder {
@@ -799,6 +799,7 @@ private:
         uint32_t                       MainVobInstancingBufferOffset = 0; ///< byte offset of this frame's sub-allocation within MainVobInstancingBuffer
         std::vector<VobWindMetadata>   vobWindMetadata;
         std::vector<CachedVobVisual>    vobVisuals;
+        std::vector<XMFLOAT3>           alphaVobPositions;   ///< instance positions of the visuals with a blended mesh
         std::vector<CachedInstancedMeshDraw> sortedInstancedMeshes;
         std::vector<SkeletalVobInfo*>   cachedMobs;
         std::vector<SkeletalVobInfo*> nodeAttachmentVisOrder;
@@ -820,6 +821,7 @@ private:
             MainVobInstancingBufferOffset = 0;
             vobWindMetadata.clear();
             vobVisuals.clear();
+            alphaVobPositions.clear();
             sortedInstancedMeshes.clear();
             cachedMobs.clear();
             nodeAttachmentVisOrder.clear();

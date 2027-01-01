@@ -7419,25 +7419,26 @@ XRESULT D3D11GraphicsEngine::DrawVOBsInstanced() {
                     cache.vobWindMetadata = m_WindMetadataStaging;
                 }
 
-                // Snapshot visuals + instance data into cache so subsequent passes
+                // Snapshot the visuals and their instance ranges so subsequent passes
                 // don't rely on MeshVisualInfo::Instances, which may be mutated by shadow passes
                 cache.vobVisuals.clear();
+                cache.alphaVobPositions.clear();
                 cache.vobVisuals.reserve( activeVisuals.size() );
                 {
                     UINT loc = 0;
                     for ( auto smv : activeVisuals ) {
                         FrameGeometryCache::CachedVobVisual cv;
                         cv.Visual = smv;
-                        cv.Instances = smv->Instances;
+                        cv.NumInstances = static_cast<UINT>(smv->Instances.size());
                         cv.StartInstanceNum = loc;
-                        loc += static_cast<UINT>(smv->Instances.size());
-                        cache.vobVisuals.push_back( std::move( cv ) );
+                        loc += cv.NumInstances;
+                        cache.vobVisuals.push_back( cv );
                     }
                 }
 
                 unsigned int totalInstances = 0;
                 for ( const auto& cv : cache.vobVisuals ) {
-                    totalInstances += static_cast<unsigned int>(cv.Instances.size());
+                    totalInstances += cv.NumInstances;
                 }
 
                 const unsigned int vobInstStride = VobInstanceUploadStride();
@@ -7457,7 +7458,7 @@ XRESULT D3D11GraphicsEngine::DrawVOBsInstanced() {
                     reinterpret_cast<void**>(&data), &size ) ) ) {
                     for ( auto const& cv : cache.vobVisuals ) {
                         CopyVobInstances( data + mainInstancingAlloc.OffsetInBytes + cv.StartInstanceNum * vobInstStride,
-                            cv.Instances.data(), cv.Instances.size(), vobInstStride );
+                            cv.Visual->Instances.data(), cv.NumInstances, vobInstStride );
                     }
                     instancingBuffer->Unmap();
                 } else {
@@ -7478,7 +7479,7 @@ XRESULT D3D11GraphicsEngine::DrawVOBsInstanced() {
                 cache.sortedInstancedMeshes.reserve( numMeshesToDraw );
 
                 for ( unsigned int visualIndex = 0; visualIndex < cache.vobVisuals.size(); ++visualIndex ) {
-                    const auto& cv = cache.vobVisuals[visualIndex];
+                    auto& cv = cache.vobVisuals[visualIndex];
                     for ( auto const& itt : cv.Visual->MeshesByTexture ) {
                         const std::vector<MeshInfo*>& mlist = itt.second;
                         if ( mlist.empty() ) continue;
@@ -7490,6 +7491,12 @@ XRESULT D3D11GraphicsEngine::DrawVOBsInstanced() {
                                 sortKeyBase.withAlphaType(2);
                             } else if ( alphaFunc == zMAT_ALPHA_FUNC_TEST ) {
                                 sortKeyBase.withAlphaType(1);
+                            }
+                            if ( ( alphaFunc == zMAT_ALPHA_FUNC_BLEND || alphaFunc == zMAT_ALPHA_FUNC_ADD ) && cv.AlphaPositions == UINT32_MAX ) {
+                                cv.AlphaPositions = static_cast<uint32_t>(cache.alphaVobPositions.size());
+                                for ( const VobInstanceInfo& instance : cv.Visual->Instances ) {
+                                    cache.alphaVobPositions.emplace_back( instance.world._14, instance.world._24, instance.world._34 );
+                                }
                             }
                         }
                         if ( itt.first.Texture ) {
@@ -7613,7 +7620,7 @@ XRESULT D3D11GraphicsEngine::DrawVOBsInstanced() {
                          meshKey.Material->GetAlphaFunc() == zMAT_ALPHA_FUNC_ADD);
 
                     if ( isAlphaBlendMesh ) {
-                        if ( !isZPrepass ) {
+                        if ( !isZPrepass && cachedVisual->AlphaPositions != UINT32_MAX ) {
                             const uint32_t batchIndex = static_cast<uint32_t>(m_AlphaMeshes.size());
 
                             AlphaMeshData alphaMesh;
@@ -7621,20 +7628,17 @@ XRESULT D3D11GraphicsEngine::DrawVOBsInstanced() {
                             alphaMesh.mi = meshInfo;
                             alphaMesh.vi = cachedVisual->Visual;
                             alphaMesh.StartInstanceNum = cachedVisual->StartInstanceNum;
-                            alphaMesh.instances = cachedVisual->Instances;
 
                             // Per instance, not per batch: a batch's instances are scattered across the
                             // world, so one depth for the whole batch would sort nothing.
                             TransparencyQueue& queue = Engine::GAPI->GetTransparencyQueue();
                             const uint32_t batchKey = TransparencyQueue::MakeBatchKey( meshKey.Material );
-                            for ( size_t i = 0; i < alphaMesh.instances.size(); ++i ) {
-                                const Affine3x4& world = alphaMesh.instances[i].world;
-                                const XMFLOAT3 position( world._14, world._24, world._34 );
-                                queue.AddAlphaVob( TransparencyQueue::DistanceSqFromCamera( position ),
-                                    batchIndex, static_cast<uint32_t>(i), batchKey );
+                            for ( uint32_t i = 0; i < cachedVisual->NumInstances; ++i ) {
+                                queue.AddAlphaVob( TransparencyQueue::DistanceSqFromCamera( cache.alphaVobPositions[cachedVisual->AlphaPositions + i] ),
+                                    batchIndex, i, batchKey );
                             }
 
-                            m_AlphaMeshes.push_back( std::move( alphaMesh ) );
+                            m_AlphaMeshes.push_back( alphaMesh );
                         }
                         continue;
                     }
@@ -7769,7 +7773,7 @@ XRESULT D3D11GraphicsEngine::DrawVOBsInstanced() {
                     BindMaterialFx( meshKey.Material, true );
                     DrawInstanced( meshInfo->GetMeshVertexBuffer(), meshInfo->GetMeshIndexBuffer(),
                         meshInfo->Indices.size(), instancingBuffer,
-                        VobInstanceUploadStride(), cachedVisual->Instances.size(),
+                        VobInstanceUploadStride(), cachedVisual->NumInstances,
                         sizeof( ExVertexStruct ), cachedVisual->StartInstanceNum, 0,
                         cache.MainVobInstancingBufferOffset );
                 }
@@ -7836,8 +7840,7 @@ XRESULT D3D11GraphicsEngine::DrawVOBsInstanced() {
 
 /** Draws the static VOBs */
 /** Per-visual wind metadata for this frame's alpha VOB batches. One buffer covers all of them, so it
-    cannot live in a per-run emitter, and it stamps the metadata index into the instance data - both
-    have to happen before the first alpha VOB draw. */
+    cannot live in a per-run emitter: it has to be filled before the first alpha VOB draw. */
 void D3D11GraphicsEngine::PrepareAlphaMeshWindMetadata()
 {
     m_AlphaMeshWindMetadataValid = false;
@@ -7852,8 +7855,8 @@ void D3D11GraphicsEngine::PrepareAlphaMeshWindMetadata()
 
     bool useWindMetadata = false;
     if ( ActiveVS && ActiveVS->GetInputIndex( "WindMetaData" ) != -1 ) {
-        std::unordered_map<MeshVisualInfo*, DWORD> metadataByVisual;
-        metadataByVisual.reserve( m_AlphaMeshes.size() );
+        std::unordered_set<MeshVisualInfo*> seenVisuals;
+        seenVisuals.reserve( m_AlphaMeshes.size() );
 
         m_WindMetadataStaging.clear();
         m_WindMetadataStaging.reserve( m_AlphaMeshes.size() );
@@ -7864,16 +7867,11 @@ void D3D11GraphicsEngine::PrepareAlphaMeshWindMetadata()
                 continue;
             }
 
-            auto [it, inserted] = metadataByVisual.try_emplace( visual, static_cast<DWORD>(m_WindMetadataStaging.size()) );
-            if ( inserted ) {
+            if ( seenVisuals.insert( visual ).second ) {
                 VobWindMetadata metadata = {};
                 metadata.MinHeight = visual->BBox.Min.y;
                 metadata.MaxHeight = visual->BBox.Max.y;
                 m_WindMetadataStaging.push_back( metadata );
-            }
-
-            for ( auto& instance : alphaData.instances ) {
-                instance.GP_Slot = ( instance.GP_Slot & ~kGpSlotWindIndexMask ) | ( it->second & kGpSlotWindIndexMask );
             }
         }
 
@@ -8007,7 +8005,7 @@ void D3D11GraphicsEngine::DrawAlphaRims() {
             }
             BindMaterialFx( material, true );
             DrawInstanced( item.MeshEntry->GetMeshVertexBuffer(), item.MeshEntry->GetMeshIndexBuffer(), item.MeshEntry->Indices.size(),
-                cache.MainVobInstancingBuffer, VobInstanceUploadStride(), visual.Instances.size(), sizeof( ExVertexStruct ),
+                cache.MainVobInstancingBuffer, VobInstanceUploadStride(), visual.NumInstances, sizeof( ExVertexStruct ),
                 visual.StartInstanceNum, 0, cache.MainVobInstancingBufferOffset );
         }
         BindMaterialFx( nullptr );

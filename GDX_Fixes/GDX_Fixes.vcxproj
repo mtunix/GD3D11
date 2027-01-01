@@ -74,6 +74,7 @@ copy /y "$(OutDir)$(TargetName).pdb" "$(G1_SYSTEM_PATH)\$(TargetName).pdb"
   <ItemGroup>
     <ClInclude Include="Fixes.h" />
     <ClInclude Include="Fixes\NameLookup.h" />
+    <ClInclude Include="Fixes\RayPlaneTest.h" />
     <ClInclude Include="Fixes\ResourceManager.h" />
     <ClInclude Include="Fixes\WaynetChanges.h" />
     <ClInclude Include="GdxCore.h" />

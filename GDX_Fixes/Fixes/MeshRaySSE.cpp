@@ -6,30 +6,24 @@
     the clear misses and hands all others to the engine's test, in the engine's order. Two-sided rays (flag 0x400) run
     the engine's loop: the only such ray found in the exes (G2 0x0061AD71, G1 0x005ED941) ignores vobs and never gets here.
 
-    Why it is exact: hits, hit points and alphas still come from the engine's own test; ours only leaves out triangles
-    that test is sure to refuse. It computes nd = normal * ray and num = distance - normal * origin, rounds both to 32
-    bits and refuses unless both sign bits are set and !( num < nd ). We drop a triangle if nd, num or nd - num is above
-        eps = 2^-18 * size + 1e-20,  size = sum over xyz of |normal| * ( |origin| + |ray| ), plus |distance|.
-    Counting roundings (nd: 3 here, 4 there; num: 4 and 5; one for nd - num) at 2^-23 each, the worst of any x87
-    precision and rounding mode, the two sides differ by at most 10 * 2^-23 * size; eps is 32 of those units. 1e-20
-    covers underflow. No limit on coordinates or normal lengths is needed: a product that overflows makes size infinite,
-    and compares with an infinite or NaN eps or a NaN value are false, so the triangle goes to the engine. (With SSE
-    flush-to-zero or directed rounding, which nothing here sets, that holds for values up to 1e17.)
+    Why it is exact: hits, hit points and alphas still come from the engine's own test; we only leave out triangles
+    that test is sure to refuse (RayPlaneTest.h says why).
     -GMESHRAYVERIFY runs the engine's loop next to every ray and compares the whole report and the result.
 
     Why it helps: floor, water and ceiling searches, camera and character collision shoot rays of up to 1 km through
     meshes, ~400 triangles per ray on average. At the Khorinis market that was ~9% of the main thread; a prototype of this fix
     took 4 to 6.6% off the CPU time per frame there.  */
-#include "../Fixes.h"
+#include "RayPlaneTest.h"
 
 #include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstring>
-#include <emmintrin.h>
 
 namespace Gdx::Fixes {
     namespace {
+        using namespace RayTest;
+
         // [0] zCProgMeshProto::TraceRay, [1] its one-sided triangle test (called, not hooked)
         constexpr Code kFunctions_G2[] = {
             { 0x005C81A0, "\x83\xEC\x20\x8B\x54\x24\x30\x53\x8B\xD9\x8B\x4C\x24\x30\x8B\xC1\x25\x00\x04\x00\x00"sv },
@@ -42,9 +36,6 @@ namespace Gdx::Fixes {
 
         // The zTRACERAY_* flags the function looks at
         enum : int { WantNormal = 0x80, IgnoreTransparent = 0x100, TestWater = 0x200, TwoSided = 0x400, FirstHit = 0x1000 };
-
-        struct Float3 { float x, y, z; };
-        struct Plane { float distance; Float3 normal; };
 
         // zCProgMeshProto::zCSubMesh, the same in both games
         struct SubMesh {
@@ -93,47 +84,13 @@ namespace Gdx::Fixes {
             return !( material[g_materialFlags] & 0x10 );                    // noCollDet
         }
 
-        /** A ray spread over four lanes, tested against four planes at a time. */
-        class PlaneTest {
-        public:
-            PlaneTest( const Float3& o, const Float3& d )
-                : ox( _mm_set1_ps( o.x ) ), oy( _mm_set1_ps( o.y ) ), oz( _mm_set1_ps( o.z ) ),
-                  dx( _mm_set1_ps( d.x ) ), dy( _mm_set1_ps( d.y ) ), dz( _mm_set1_ps( d.z ) ),
-                  sx( _mm_add_ps( Abs( ox ), Abs( dx ) ) ), sy( _mm_add_ps( Abs( oy ), Abs( dy ) ) ), sz( _mm_add_ps( Abs( oz ), Abs( dz ) ) ) {}
-
-            /** Bit i is set unless the engine's test is sure to refuse planes[index[i]] (see the header). */
-            unsigned MayHit( const Plane* planes, const uint16_t* index ) const {
-                __m128 w = _mm_loadu_ps( &planes[index[0]].distance );
-                __m128 x = _mm_loadu_ps( &planes[index[1]].distance );
-                __m128 y = _mm_loadu_ps( &planes[index[2]].distance );
-                __m128 z = _mm_loadu_ps( &planes[index[3]].distance );
-                _MM_TRANSPOSE4_PS( w, x, y, z );   // now distances and normals
-                const __m128 nd = Dot( x, y, z, dx, dy, dz );
-                const __m128 num = _mm_sub_ps( w, Dot( x, y, z, ox, oy, oz ) );
-                const __m128 size = _mm_add_ps( Dot( Abs( x ), Abs( y ), Abs( z ), sx, sy, sz ), Abs( w ) );
-                const __m128 eps = _mm_add_ps( _mm_mul_ps( size, _mm_set1_ps( 0x1p-18f ) ), _mm_set1_ps( 1e-20f ) );
-                // eps < value, false for NaN: such a triangle is kept
-                const __m128 miss = _mm_or_ps( _mm_or_ps( _mm_cmplt_ps( eps, nd ), _mm_cmplt_ps( eps, num ) ),
-                    _mm_cmplt_ps( eps, _mm_sub_ps( nd, num ) ) );
-                return ~static_cast<unsigned>( _mm_movemask_ps( miss ) ) & 0xF;
-            }
-
-        private:
-            static __m128 Abs( const __m128& v ) { return _mm_andnot_ps( _mm_set1_ps( -0.0f ), v ); }
-            static __m128 Dot( const __m128& ax, const __m128& ay, const __m128& az, const __m128& bx, const __m128& by, const __m128& bz ) {
-                return _mm_add_ps( _mm_add_ps( _mm_mul_ps( ax, bx ), _mm_mul_ps( ay, by ) ), _mm_mul_ps( az, bz ) );
-            }
-            __m128 ox, oy, oz, dx, dy, dz;
-            __m128 sx, sy, sz;   // |origin| + |ray| per axis
-        };
-
         int __fastcall TraceRay( const char* mesh, void*, const Float3* origin, const Float3* ray, int flags, Report* report ) {
             if ( flags & TwoSided ) return g_traceRay( mesh, nullptr, origin, ray, flags, report );
             report->foundHit = 0;
             report->foundVob = nullptr;
             const auto* subMeshes = *reinterpret_cast<const SubMesh* const*>( mesh + 0xA4 );
             const int numSubMeshes = *reinterpret_cast<const int*>( mesh + 0xA8 );
-            const PlaneTest test( *origin, *ray );
+            const RayPlaneTest test( *origin, *ray );
             float best = 999.0f;
             const Plane* bestPlane = nullptr;
 
@@ -149,7 +106,8 @@ namespace Gdx::Fixes {
                         index = tail;
                         lanes = ( 1u << left ) - 1;
                     }
-                    for ( lanes &= test.MayHit( sub.planes, index ); lanes; lanes &= lanes - 1 ) {
+                    const Plane* const planes = sub.planes;
+                    for ( lanes &= test.MayHit( &planes[index[0]], &planes[index[1]], &planes[index[2]], &planes[index[3]] ); lanes; lanes &= lanes - 1 ) {
                         const int lane = std::countr_zero( lanes );
                         Float3 hit;
                         float alpha;
@@ -158,7 +116,7 @@ namespace Gdx::Fixes {
                             if ( !( alpha < best ) ) continue;   // the first of equal hits stays
                             best = alpha;
                         }
-                        bestPlane = &sub.planes[index[lane]];
+                        bestPlane = &planes[index[lane]];
                         report->foundIntersection = hit;
                         report->foundHit = 1;
                         if ( flags & FirstHit ) return;

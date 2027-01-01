@@ -42,6 +42,7 @@ SaveWriteBuffer=0
 | `RemoveVobFromLeafs` | G2, G1 | Lights leave BSP leaf light lists by swap-with-last instead of shifting the rest. |
 | `RayPolyIntersectionSSE` | G2, G1 | Ray/polygon collision tests on SSE2 instead of x87, same hit/miss decisions. |
 | `MeshRaySSE` | G2, G1 | Rays against meshes (floor search, camera, character collision) test four triangle planes at once on SSE2 and leave only possible hits to the engine's own test; same results. `-GMESHRAYVERIFY` compares every ray. |
+| `BspRaySSE` | G2, G1 | Rays against the polygons of a BSP leaf (floor, camera, collision, line of sight) test four planes at once on SSE2 and leave only possible hits to the engine's own test; same results. `-GBSPRAYVERIFY` compares every leaf. |
 | `CollisionDebugText` | G2, G1 | The collision check of a moving vob no longer builds two debug strings that nobody reads (several heap allocations per moving vob and frame). |
 | `ReleaseVobLightRefsOnce` | G2, G1 | World disposal clears the vob light cache once instead of once per vob (30-50 ms per load). |
 | `FloorCeilSSE` | G2, G1 | The exe's `floor()`/`ceil()` on SSE2 instead of two x87 rounding-mode switches per call: ~137 ns -> ~5 ns, bit-exact (particles, light animation, model animation). `-GFLOORVERIFY` compares every call. |
@@ -85,14 +86,14 @@ the crash dump writer and the stack-reserve trim.
   changed any of them, the whole fix is skipped and logged instead of patching over foreign code.
 - Every hook knows its target's original first bytes. If another hook already jumps from there, GDX_Fixes
   chains onto it with a warning; any other difference skips the fix.
-  `MeshRaySSE` and `NearestWaypoint` skip even then, because they would bypass the other hook or feed it a short list.
+  `MeshRaySSE`, `BspRaySSE` and `NearestWaypoint` skip even then, because they would bypass the other hook or feed it a short list.
 - Some fixes replace a whole function or loop by a port. They check a CRC-32 of all of it, so a change in the middle
   skips the fix too.
 - `tools/gdx_fixes_verify.py` checks every address, original byte and CRC-32 against game exes on disk.
 - `tools/vdfs_stress/run.py` runs `VdfReadAhead` on a game's real `Vdfs32g.dll` without the game: random calls compared
   with the plain DLL, several threads on the same archives, speed against one global lock. Run it for a new vdfs32g.
 - `tools/gdx_fixes_overlap.py` lists the exe bytes GD3D11's `ddraw.dll` and GDX_Fixes patch or hook per game and
-  fails on any shared range. Only `zCWorld::DisposeVobs` is hooked by both, on purpose: Detours chains the two.
+  fails on any shared range, except for the few functions both hook on purpose (`SHARED_OK`): Detours chains the two.
 - GD3D11's own patches are checked the same way at run time: written only over the original bytes or its own,
   logged as "already patched" when they hold the patch, skipped with a hex dump otherwise.
   One known exception: zMouseFix.dll hooks the Bink `PlayFrame` vtable slot to re-acquire the mouse and hide the

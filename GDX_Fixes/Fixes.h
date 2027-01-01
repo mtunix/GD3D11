@@ -23,6 +23,7 @@ namespace Gdx::Fixes {
     extern const FixDef RemoveVobFromLeafs;
     extern const FixDef RayPolyIntersectionSSE;
     extern const FixDef MeshRaySSE;
+    extern const FixDef BspRaySSE;
     extern const FixDef CollisionDebugText;
     extern const FixDef ReleaseVobLightRefsOnce;
     extern const FixDef FloorCeilSSE;
@@ -34,4 +35,7 @@ namespace Gdx::Fixes {
     extern const FixDef AniNameLookup;
     extern const FixDef VarReferenceReset;
     extern const FixDef FarLoopingEffects;
+
+    /** True if zCPolygon::CheckRayPolyIntersection is the engine's, or RayPolyIntersectionSSE's hook on the engine's. */
+    bool RayPolyTestIsKnown( Game game );
 }

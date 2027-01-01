@@ -35,6 +35,14 @@ namespace Gdx::Fixes {
             { 0x005983F0, "\x83\xEC\x0C\x53\x56\x8B\xF1\x8B\x4C\x24\x18"sv },
         };
 
+        // The one-sided test as a whole
+        constexpr CodeRange kOneSided_G2[] = {
+            { 0x005B9B20, 0x383, 0xBDC41CAB },
+        };
+        constexpr CodeRange kOneSided_G1[] = {
+            { 0x00598060, 0x383, 0xCAAB5290 },
+        };
+
         struct Float3 { float x, y, z; };
         struct Vertex { Float3 Position; };
         struct Plane { float Distance; Float3 Normal; };
@@ -48,6 +56,8 @@ namespace Gdx::Fixes {
 
         using RayPolyFn = int( __fastcall* )( Polygon*, const Float3&, const Float3&, Float3&, float& );
         RayPolyFn g_oneSided, g_twoSided;
+        char g_ourJump[5];             // what Detours wrote over the one-sided test
+        bool g_onOriginal = false;     // that test was the engine's, not another hook
 
         /** ZenGin's sign-bit tests (zTools.h): -0.0f counts as negative. */
         bool zIsNegative( float f ) {
@@ -217,11 +227,23 @@ namespace Gdx::Fixes {
             const auto f = PerGame( game, kFunctions_G2, kFunctions_G1 );
             g_oneSided = reinterpret_cast<RayPolyFn>( f[0].Address );
             g_twoSided = reinterpret_cast<RayPolyFn>( f[1].Address );
+            const bool original = BytesAre( f[0].Address, f[0].Bytes );
             HookTransaction tx( "RayPolyIntersectionSSE" );
             tx.Attach( reinterpret_cast<void**>( &g_oneSided ), reinterpret_cast<void*>( &CheckRayPolyIntersection ), f[0].Bytes );
             tx.Attach( reinterpret_cast<void**>( &g_twoSided ), reinterpret_cast<void*>( &CheckRayPolyIntersection2Sided ), f[1].Bytes );
-            return tx.Commit();
+            FixResult result = tx.Commit();
+            if ( result.Applied ) {
+                memcpy( g_ourJump, reinterpret_cast<const void*>( f[0].Address ), sizeof( g_ourJump ) );
+                g_onOriginal = original;
+            }
+            return result;
         }
+    }
+
+    bool RayPolyTestIsKnown( Game game ) {
+        const auto test = PerGame( game, kOneSided_G2, kOneSided_G1 );
+        if ( g_onOriginal ) return BytesAre( test[0].Address, { g_ourJump, sizeof( g_ourJump ) } );
+        return CheckRanges( test ).Applied;
     }
 
     extern const FixDef RayPolyIntersectionSSE = {

@@ -14,6 +14,7 @@ namespace SkeletalCubeCasters {
 
     struct AttachmentDraw {
         VS_ExConstantBuffer_PerInstanceNode Instance;
+        mutable PooledCB InstanceCB;           // filled by the first target that draws it
         const zCVob* SlotVob = nullptr;        // the inventory item hanging on this node, for self-exclusion
         uint32_t FirstMesh = 0;
         uint32_t NumMeshes = 0;
@@ -22,6 +23,8 @@ namespace SkeletalCubeCasters {
     struct Record {
         D3D11SkeletalPoseCache::Pose Pose;
         VS_ExConstantBuffer_PerInstanceSkeletal Instance;
+        mutable PooledCB InstanceCB;           // both filled by the first target that draws it
+        mutable PooledCB BoneCB;
         uint32_t FirstBodyMesh = 0;
         uint32_t NumBodyMeshes = 0;
         uint32_t FirstAttachment = 0;

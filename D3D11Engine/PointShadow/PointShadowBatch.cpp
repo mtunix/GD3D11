@@ -70,6 +70,7 @@ namespace {
         float Size = 0.0f;
         XMFLOAT3 Position{};
         ECubeRaster Raster = ECubeRaster::Layered;
+        uint16_t Target = 0;         // the first pass of the phase with this DrawDSV
         bool Clear = false;
         bool ClearPerFace = false;   // through FaceDSV, never the multi-slice window
         uint32_t FirstExcluded = 0;
@@ -83,16 +84,18 @@ namespace {
     struct Visible {
         uint32_t Caster = 0;
         uint16_t Pass = 0;
+        uint16_t Target = 0;            // CubePass::Target
+        bool Alpha = false;             // world casters only: opaque ones first, for fewer pixel shader switches
         uint8_t FaceMask = kAllFaces;   // PerFace passes only: the faces the caster's bounds reach
-        ECubeRaster Raster = ECubeRaster::Layered;
     };
 
+    // Target first: every change of depth target starts a new render pass under DXVK.
     bool VisibleOrder( const Visible& a, const Visible& b ) {
-        return std::tie( a.Raster, a.Caster, a.Pass ) < std::tie( b.Raster, b.Caster, b.Pass );
+        return std::tie( a.Target, a.Alpha, a.Caster, a.Pass ) < std::tie( b.Target, b.Alpha, b.Caster, b.Pass );
     }
 
     bool SameVisible( const Visible& a, const Visible& b ) {
-        return a.Raster == b.Raster && a.Caster == b.Caster && a.Pass == b.Pass;
+        return a.Caster == b.Caster && a.Pass == b.Pass;
     }
 
     struct Phase {
@@ -111,6 +114,7 @@ namespace {
 
     struct StaticCaster {
         VS_ExConstantBuffer_PerInstance Instance;
+        PooledCB InstanceCB;
         uint32_t FirstMesh = 0;
         uint32_t NumMeshes = 0;
     };
@@ -203,7 +207,7 @@ namespace {
     }
 
     /** False when the range casts nothing: a non-default material, or an alpha-tested texture still streaming in. */
-    bool AddWorldRange( Phase& phase, uint16_t pass, ECubeRaster raster, const MeshDrawRange& r, float alphaRef ) {
+    bool AddWorldRange( Phase& phase, uint16_t pass, const MeshDrawRange& r, float alphaRef ) {
         if ( !r.Mesh || !r.Key.Info || r.Key.Info->MaterialType != MaterialInfo::MT_None ) return false;
 
         zCTexture* alphaTexture = nullptr;
@@ -216,7 +220,7 @@ namespace {
 
         const uint32_t caster = AddWorldDraw( EWorldDraw::Range, r.Mesh, r.IndexOffset, r.IndexCount, alphaTexture, mat );
         if ( caster == kNoCaster ) return false;
-        phase.World.push_back( { caster, pass, kAllFaces, raster } );
+        phase.World.push_back( { caster, pass, phase.Passes[pass].Target, alphaTexture != nullptr } );
         return true;
     }
 
@@ -261,6 +265,7 @@ namespace {
     void CollectCasters( Phase& phase, uint16_t passIndex, const CasterPass& pass ) {
         const CubePass& cube = phase.Passes[passIndex];
         const ECubeRaster raster = cube.Raster;
+        const uint16_t target = cube.Target;
         const XMFLOAT3 lightPos = cube.Position;
         const uint32_t firstExcluded = cube.FirstExcluded;
         const uint32_t numExcluded = cube.NumExcluded;
@@ -299,7 +304,7 @@ namespace {
             std::vector<MeshDrawRange>* cache = pass.WorldMeshCache;
             if ( cache && !cache->empty() ) {
                 for ( const MeshDrawRange& r : *cache ) {
-                    AddWorldRange( phase, passIndex, raster, r, alphaRef );
+                    AddWorldRange( phase, passIndex, r, alphaRef );
                 }
             } else if ( rs.RendererSettings.FastShadows ) {
                 for ( WorldMeshSectionInfo* section : sections() ) {
@@ -307,13 +312,13 @@ namespace {
                     if ( !mesh ) continue;
                     const uint32_t count = static_cast<uint32_t>( mesh->MeshIndexBuffer ? mesh->Indices.size() : mesh->Vertices.size() );
                     const uint32_t caster = AddWorldDraw( EWorldDraw::FullMesh, mesh, 0, count, nullptr );
-                    if ( caster != kNoCaster ) phase.World.push_back( { caster, passIndex, kAllFaces, raster } );
+                    if ( caster != kNoCaster ) phase.World.push_back( { caster, passIndex, target } );
                 }
             } else {
                 s_Ranges.clear();
                 Engine::GAPI->CollectVisibleMeshRanges( sphere, true, s_Ranges );
                 for ( const MeshDrawRange& r : s_Ranges ) {
-                    if ( AddWorldRange( phase, passIndex, raster, r, alphaRef ) && cache ) {
+                    if ( AddWorldRange( phase, passIndex, r, alphaRef ) && cache ) {
                         cache->push_back( r );
                     }
                 }
@@ -351,7 +356,7 @@ namespace {
             auto add = [&]( VobInfo* vob ) {
                 // Still being filled in on a worker thread (Extract3DSMeshFromVisual2Async).
                 if ( !vob->VisualInfo->GetIsReady() ) return;
-                phase.Vobs.push_back( { AddVob( vob ), passIndex, faceMaskOf( vob->Vob, 0.0f ), raster } );
+                phase.Vobs.push_back( { AddVob( vob ), passIndex, target, false, faceMaskOf( vob->Vob, 0.0f ) } );
             };
             if ( useCache ) {
                 for ( VobInfo* vob : *cache ) add( vob );
@@ -363,7 +368,7 @@ namespace {
         auto addSkeletal = [&]( SkeletalVobInfo* vi ) {
             const uint32_t record = SkeletalCubeCasters::RecordFor( vi );
             if ( record == SkeletalCubeCasters::kNoRecord ) return;
-            phase.Skeletals.push_back( { record, passIndex, faceMaskOf( vi->Vob, kSkeletalFacePad ), raster } );
+            phase.Skeletals.push_back( { record, passIndex, target, false, faceMaskOf( vi->Vob, kSkeletalFacePad ) } );
         };
 
         if ( ( pass.CasterMask & SHADOW_CASTER_MOBS ) && rs.RendererSettings.DrawMobs ) {
@@ -414,26 +419,24 @@ namespace {
                 if ( XMVector3Greater( XMVector3LengthSq( position - vi->Vob->GetPositionWorldXM() ), XMVectorReplicate( reach * reach ) ) ) continue;
                 if ( isOutdoor && vi->Vob->IsIndoorVob() != indoor ) continue;
                 if ( isExcluded( vi->Vob ) ) continue;
-                phase.Vobs.push_back( { AddVob( vi ), passIndex, faceMaskOf( vi->Vob, 0.0f ), raster } );
+                phase.Vobs.push_back( { AddVob( vi ), passIndex, target, false, faceMaskOf( vi->Vob, 0.0f ) } );
             }
         }
     }
 
-    std::span<const Visible> RasterGroup( const std::vector<Visible>& seen, ECubeRaster raster ) {
-        const auto lo = std::lower_bound( seen.begin(), seen.end(), raster,
-            []( const Visible& v, ECubeRaster r ) { return v.Raster < r; } );
-        const auto hi = std::upper_bound( lo, seen.end(), raster,
-            []( ECubeRaster r, const Visible& v ) { return r < v.Raster; } );
-        return std::span<const Visible>( lo, hi );
+    std::span<const Visible> TargetGroup( const std::vector<Visible>& seen, uint16_t target ) {
+        const auto group = std::ranges::equal_range( seen, target, {}, &Visible::Target );
+        return std::span<const Visible>( group.begin(), group.end() );
     }
 
-    /** Calls fn once per caster with the run of passes that see it. */
+    /** Calls fn once per caster that reaches the face, with the run of passes that see it. */
     template<typename Fn>
-    void ForEachCaster( std::span<const Visible> group, Fn&& fn ) {
+    void ForEachCaster( std::span<const Visible> group, UINT face, Fn&& fn ) {
         for ( size_t i = 0; i < group.size(); ) {
             size_t end = i + 1;
             while ( end < group.size() && group[end].Caster == group[i].Caster ) ++end;
-            fn( group[i].Caster, group.subspan( i, end - i ) );
+            // Only PerFace masks faces out, and its targets belong to one pass each.
+            if ( group[i].FaceMask & ( 1u << face ) ) fn( group[i].Caster, group.subspan( i, end - i ) );
             i = end;
         }
     }
@@ -448,21 +451,54 @@ namespace {
 
         D3D11GraphicsEngine* Engine() const { return m_Engine; }
 
-        /** Binds a family's vertex shader, plus GS_Cubemap for Geometry. */
-        void UseVertexShader( VShaderID shader, ECubeRaster raster ) {
+        /** The next UseVertexShader binds everything again: a boundary action or a new bone buffer came in between. */
+        void BeginPhase() { m_ShadersBound = false; }
+
+        /** Binds a family's vertex shader, plus GS_Cubemap for Geometry; false when it is bound already. */
+        bool UseVertexShader( VShaderID shader, ECubeRaster raster ) {
+            if ( m_ShadersBound && shader == m_VertexShader ) return false;
             m_Engine->SetActiveVertexShader( shader );
-            if ( raster == ECubeRaster::Geometry ) {
-                m_Engine->SetActiveGShader( GShaderID::GS_Cubemap );
-                m_Engine->GetActiveGS()->Apply();
+            if ( !m_ShadersBound || raster != m_Raster ) {
+                if ( raster == ECubeRaster::Geometry ) {
+                    m_Engine->SetActiveGShader( GShaderID::GS_Cubemap );
+                    m_Engine->GetActiveGS()->Apply();
+                } else {
+                    Context()->GSSetShader( nullptr, nullptr, 0 );
+                }
+                m_Engine->SetupVS_ExMeshDrawCall();   // also re-applies the active PS_CubeShadow
+                m_PixelShaderBound = true;
+                m_CubeCB = {};                        // the GS slot may need it now
+                m_VertexBuffer = nullptr;
+                m_IndexBuffer = nullptr;
             } else {
-                Context()->GSSetShader( nullptr, nullptr, 0 );
+                m_Engine->GetActiveVS()->Apply();
             }
-            m_Engine->SetupVS_ExMeshDrawCall();   // also re-applies the active PS_CubeShadow
-            m_PixelShaderBound = true;
-            m_CubeCB = {};                        // the GS slot needs it again after a family switch
-            m_VertexBuffer = nullptr;
-            m_IndexBuffer = nullptr;
+            m_VertexShader = shader;
+            m_Raster = raster;
+            m_ShadersBound = true;
+
+            auto& vs = m_Engine->GetActiveVS();
+            m_InstanceSlot = vs->GetInputIndex( "Matrices_PerInstances" );
+            m_BoneRangeSlot = vs->GetInputIndex( "BoneTransformRange" );
+            m_BonesSlot = vs->GetInputIndex( "BoneTransforms" );
+            m_InstanceCB = {};
+            m_BoneCB = {};
+            return true;
         }
+
+        void BindInstance( PooledCB& pooled, const void* data, uint32_t size ) {
+            BindPooled( m_InstanceSlot, m_InstanceCB, pooled, data, size );
+        }
+
+        void BindBoneRange( PooledCB& pooled, const VS_ExConstantBuffer_SkeletalBoneRange& range ) {
+            BindPooled( m_BoneRangeSlot, m_BoneCB, pooled, &range, sizeof( range ) );
+        }
+
+        void BindBones( PooledCB& pooled, std::span<const XMFLOAT4X4> bones ) {
+            BindPooled( m_BonesSlot, m_BoneCB, pooled, bones.data(), static_cast<uint32_t>( bones.size_bytes() ) );
+        }
+
+        int BonesSlot() const { return m_BonesSlot; }
 
         void BindMaterial( zCTexture* alphaTexture, zCMaterial* material ) {
             if ( !alphaTexture ) {
@@ -537,22 +573,14 @@ namespace {
             m_DSV = nullptr;
         }
 
-        /** Draws into every pass (and PerFace face) that sees the caster; a pass excluding slotVob is skipped. */
-        template<typename DrawFn>
-        void DrawIntoTargets( std::span<const Visible> seen, std::vector<CubePass>& passes, const zCVob* slotVob, DrawFn&& draw ) {
+        /** Draws the mesh into every pass that sees the caster; a pass excluding slotVob is skipped. */
+        void DrawIntoPasses( std::span<const Visible> seen, std::vector<CubePass>& passes, UINT face, const zCVob* slotVob,
+            const CasterMeshDraw& draw ) {
             for ( const Visible& v : seen ) {
                 CubePass& pass = passes[v.Pass];
                 if ( slotVob && Excludes( pass, slotVob ) ) continue;
-                if ( pass.Raster == ECubeRaster::PerFace ) {
-                    for ( UINT face = 0; face < 6; ++face ) {
-                        if ( ( v.FaceMask & ( 1u << face ) ) == 0 ) continue;
-                        BindTarget( pass, face );
-                        draw( 1u );
-                    }
-                } else {
-                    BindTarget( pass, 0 );
-                    draw( pass.Raster == ECubeRaster::Layered ? 6u : 1u );
-                }
+                BindTarget( pass, face );
+                Draw( draw, pass.Raster == ECubeRaster::Layered ? 6u : 1u );
             }
         }
 
@@ -570,6 +598,18 @@ namespace {
     private:
         ID3D11DeviceContext1* Context() const { return m_Engine->GetContext().Get(); }
 
+        /** Allocates a caster's constants once per ring generation; `bound` is what the slot holds. */
+        void BindPooled( int slot, ConstantBufferAllocation& bound, PooledCB& pooled, const void* data, uint32_t size ) {
+            ConstantBufferPool* pool = m_Engine->GetConstantBufferPool();
+            if ( pooled.Generation != pool->GetGeneration() ) {
+                pooled.CB = m_Engine->AllocateDynamicCB( data, size );
+                pooled.Generation = pool->GetGeneration();
+            }
+            if ( pooled.CB == bound ) return;
+            m_Engine->BindDynamicCBToVertexShader( slot, pooled.CB );
+            bound = pooled.CB;
+        }
+
         static bool Excludes( const CubePass& pass, const zCVob* vob ) {
             const auto first = s_Excluded.begin() + pass.FirstExcluded;
             return std::find( first, first + pass.NumExcluded, vob ) != first + pass.NumExcluded;
@@ -580,107 +620,108 @@ namespace {
         GfxTexture* m_White;
         GfxTexture* m_Texture = nullptr;
         bool m_PixelShaderBound = false;
+        bool m_ShadersBound = false;
+        VShaderID m_VertexShader{};
+        ECubeRaster m_Raster = ECubeRaster::Layered;
+        int m_InstanceSlot = -1;
+        int m_BoneRangeSlot = -1;
+        int m_BonesSlot = -1;
         ID3D11Buffer* m_VertexBuffer = nullptr;
         ID3D11Buffer* m_IndexBuffer = nullptr;
         UINT m_Stride = 0;
         ID3D11DepthStencilView* m_DSV = nullptr;
         float m_ViewportSize = -1.0f;
         ConstantBufferAllocation m_CubeCB{};
+        ConstantBufferAllocation m_InstanceCB{};
+        ConstantBufferAllocation m_BoneCB{};
         unsigned int m_Triangles = 0;
     };
 
-    void DrawWorld( CasterDrawState& state, Phase& phase, ECubeRaster raster ) {
-        const std::span<const Visible> group = RasterGroup( phase.World, raster );
-        if ( group.empty() ) return;
-        D3D11GraphicsEngine* g = state.Engine();
+    /** One depth target: a cube, one PerFace face, or the whole array several passes share. */
+    struct DrawTarget {
+        Phase& Queue;
+        uint16_t Index;
+        UINT Face;
+        ECubeRaster Raster;
+    };
 
-        state.UseVertexShader( ShadersFor( raster ).Static, raster );
+    void DrawWorld( CasterDrawState& state, const DrawTarget& target, PooledCB& identityCB ) {
+        const std::span<const Visible> group = TargetGroup( target.Queue.World, target.Index );
+        if ( group.empty() ) return;
+
+        state.UseVertexShader( ShadersFor( target.Raster ).Static, target.Raster );
         VS_ExConstantBuffer_PerInstance identity;
         XMStoreFloat4x4( &identity.World, XMMatrixIdentity() );
         identity.Color = 0xFFFFFFFF;
-        g->BindDynamicCBToVertexShader( g->GetActiveVS()->GetInputIndex( "Matrices_PerInstances" ), g->AllocateDynamicCB( &identity ) );
+        state.BindInstance( identityCB, &identity, sizeof( identity ) );
 
-        ForEachCaster( group, [&]( uint32_t caster, std::span<const Visible> seen ) {
+        ForEachCaster( group, target.Face, [&]( uint32_t caster, std::span<const Visible> seen ) {
             const CasterMeshDraw& draw = s_WorldDraws[caster];
             state.BindMaterial( draw.AlphaTexture, draw.Material );
             state.BindBuffers( draw, sizeof( ExVertexStruct ) );
-            state.DrawIntoTargets( seen, phase.Passes, nullptr, [&]( UINT instances ) { state.Draw( draw, instances ); } );
+            state.DrawIntoPasses( seen, target.Queue.Passes, target.Face, nullptr, draw );
         } );
     }
 
-    void DrawVobs( CasterDrawState& state, Phase& phase, ECubeRaster raster ) {
-        const std::span<const Visible> group = RasterGroup( phase.Vobs, raster );
-        if ( group.empty() ) return;
-        D3D11GraphicsEngine* g = state.Engine();
-
-        state.UseVertexShader( ShadersFor( raster ).Static, raster );
-        const int instanceSlot = g->GetActiveVS()->GetInputIndex( "Matrices_PerInstances" );
-
-        ForEachCaster( group, [&]( uint32_t index, std::span<const Visible> seen ) {
-            const StaticCaster& vob = s_Vobs[index];
-            g->BindDynamicCBToVertexShader( instanceSlot, g->AllocateDynamicCB( &vob.Instance ) );
+    void DrawVobs( CasterDrawState& state, const DrawTarget& target ) {
+        const std::span<const Visible> group = TargetGroup( target.Queue.Vobs, target.Index );
+        ForEachCaster( group, target.Face, [&]( uint32_t index, std::span<const Visible> seen ) {
+            StaticCaster& vob = s_Vobs[index];
+            if ( !vob.NumMeshes ) return;
+            state.UseVertexShader( ShadersFor( target.Raster ).Static, target.Raster );
+            state.BindInstance( vob.InstanceCB, &vob.Instance, sizeof( vob.Instance ) );
             for ( uint32_t m = vob.FirstMesh; m < vob.FirstMesh + vob.NumMeshes; ++m ) {
                 const CasterMeshDraw& draw = s_VobMeshes[m];
                 state.BindMaterial( draw.AlphaTexture, draw.Material );
                 state.BindBuffers( draw, sizeof( ExVertexStruct ) );
-                state.DrawIntoTargets( seen, phase.Passes, nullptr, [&]( UINT instances ) { state.Draw( draw, instances ); } );
+                state.DrawIntoPasses( seen, target.Queue.Passes, target.Face, nullptr, draw );
             }
         } );
     }
 
-    void DrawSkeletals( CasterDrawState& state, Phase& phase, ECubeRaster raster, bool bonesReady ) {
-        const std::span<const Visible> group = RasterGroup( phase.Skeletals, raster );
+    void DrawSkeletals( CasterDrawState& state, const DrawTarget& target, bool bonesReady ) {
+        const std::span<const Visible> group = TargetGroup( target.Queue.Skeletals, target.Index );
         if ( group.empty() ) return;
         D3D11GraphicsEngine* g = state.Engine();
         D3D11SkeletalPoseCache& poses = g->GetSkeletalPoseCache();
         const bool structuredBones = !FeatureLevel10Compatibility;
-        const RasterShaders shaders = ShadersFor( raster );
+        const RasterShaders shaders = ShadersFor( target.Raster );
 
         // The structured-bone shaders have no cbuffer fallback, so a failed upload drops the bodies.
         if ( bonesReady ) {
-            state.UseVertexShader( shaders.Skeletal, raster );
-            auto& vs = g->GetActiveVS();
-            const int instanceSlot = vs->GetInputIndex( "Matrices_PerInstances" );
-            const int boneRangeSlot = vs->GetInputIndex( "BoneTransformRange" );
-            const int bonesSlot = vs->GetInputIndex( "BoneTransforms" );
-            if ( structuredBones && bonesSlot >= 0 ) {
-                ID3D11ShaderResourceView* bonesSRV = poses.GetBonesSRV();
-                g->GetContext()->VSSetShaderResources( bonesSlot, 1, &bonesSRV );
-            }
-
-            ForEachCaster( group, [&]( uint32_t index, std::span<const Visible> seen ) {
+            ForEachCaster( group, target.Face, [&]( uint32_t index, std::span<const Visible> seen ) {
                 const SkeletalCubeCasters::Record& record = SkeletalCubeCasters::GetRecord( index );
                 const std::span<const CasterMeshDraw> meshes = SkeletalCubeCasters::BodyMeshes( record );
                 if ( meshes.empty() ) return;
 
-                g->BindDynamicCBToVertexShader( instanceSlot, g->AllocateDynamicCB( &record.Instance ) );
+                if ( state.UseVertexShader( shaders.Skeletal, target.Raster ) && structuredBones && state.BonesSlot() >= 0 ) {
+                    ID3D11ShaderResourceView* bonesSRV = poses.GetBonesSRV();
+                    g->GetContext()->VSSetShaderResources( state.BonesSlot(), 1, &bonesSRV );
+                }
+                state.BindInstance( record.InstanceCB, &record.Instance, sizeof( record.Instance ) );
                 if ( structuredBones ) {
-                    const VS_ExConstantBuffer_SkeletalBoneRange range = { record.Pose.Offset, record.Pose.Offset, record.Pose.Count, 1u };
-                    g->BindDynamicCBToVertexShader( boneRangeSlot, g->AllocateDynamicCB( &range ) );
+                    state.BindBoneRange( record.BoneCB, { record.Pose.Offset, record.Pose.Offset, record.Pose.Count, 1u } );
                 } else {
-                    const std::span<const XMFLOAT4X4> bones = poses.Bones( record.Pose );
-                    g->BindDynamicCBToVertexShader( bonesSlot, g->AllocateDynamicCB( bones.data(),
-                        sizeof( XMFLOAT4X4 ) * std::min<uint32_t>( record.Pose.Count, NUM_MAX_BONES ) ) );
+                    state.BindBones( record.BoneCB, poses.Bones( record.Pose ).first( std::min<uint32_t>( record.Pose.Count, NUM_MAX_BONES ) ) );
                 }
 
                 for ( const CasterMeshDraw& draw : meshes ) {
                     state.BindMaterial( draw.AlphaTexture, draw.Material );
                     state.BindBuffers( draw, sizeof( ExSkelVertexStruct ) );
-                    state.DrawIntoTargets( seen, phase.Passes, nullptr, [&]( UINT instances ) { state.Draw( draw, instances ); } );
+                    state.DrawIntoPasses( seen, target.Queue.Passes, target.Face, nullptr, draw );
                 }
             } );
         }
 
-        state.UseVertexShader( shaders.Node, raster );
-        const int nodeInstanceSlot = g->GetActiveVS()->GetInputIndex( "Matrices_PerInstances" );
-        ForEachCaster( group, [&]( uint32_t index, std::span<const Visible> seen ) {
+        ForEachCaster( group, target.Face, [&]( uint32_t index, std::span<const Visible> seen ) {
             const SkeletalCubeCasters::Record& record = SkeletalCubeCasters::GetRecord( index );
             for ( const SkeletalCubeCasters::AttachmentDraw& attachment : SkeletalCubeCasters::Attachments( record ) ) {
-                g->BindDynamicCBToVertexShader( nodeInstanceSlot, g->AllocateDynamicCB( &attachment.Instance ) );
+                state.UseVertexShader( shaders.Node, target.Raster );
+                state.BindInstance( attachment.InstanceCB, &attachment.Instance, sizeof( attachment.Instance ) );
                 for ( const CasterMeshDraw& draw : SkeletalCubeCasters::AttachmentMeshes( attachment ) ) {
                     state.BindMaterial( draw.AlphaTexture, draw.Material );
                     state.BindBuffers( draw, sizeof( ExVertexStruct ) );
-                    state.DrawIntoTargets( seen, phase.Passes, attachment.SlotVob, [&]( UINT instances ) { state.Draw( draw, instances ); } );
+                    state.DrawIntoPasses( seen, target.Queue.Passes, target.Face, attachment.SlotVob, draw );
                 }
             }
         } );
@@ -719,10 +760,19 @@ namespace {
         SortVisible( phase.Skeletals );
 
         const bool bonesReady = FeatureLevel10Compatibility || state.Engine()->GetSkeletalPoseCache().Flush();
+        state.BeginPhase();
+        PooledCB identityCB;
         for ( ECubeRaster raster : kRasters ) {
-            DrawWorld( state, phase, raster );
-            DrawVobs( state, phase, raster );
-            DrawSkeletals( state, phase, raster, bonesReady );
+            const UINT faces = raster == ECubeRaster::PerFace ? 6 : 1;
+            for ( uint16_t t = 0; t < phase.Passes.size(); ++t ) {
+                if ( phase.Passes[t].Target != t || phase.Passes[t].Raster != raster ) continue;
+                for ( UINT face = 0; face < faces; ++face ) {
+                    const DrawTarget target{ phase, t, face, raster };
+                    DrawWorld( state, target, identityCB );
+                    DrawVobs( state, target );
+                    DrawSkeletals( state, target, bonesReady );
+                }
+            }
         }
         state.Engine()->BindMaterialFx( nullptr );
     }
@@ -795,6 +845,11 @@ namespace PointShadowBatch {
         cube.NumExcluded = static_cast<uint32_t>( s_Excluded.size() ) - cube.FirstExcluded;
 
         const uint16_t passIndex = static_cast<uint16_t>( phase.Passes.size() );
+        cube.Target = passIndex;
+        if ( absoluteSlice ) {
+            const auto first = std::ranges::find( phase.Passes, cube.DrawDSV, &CubePass::DrawDSV );
+            if ( first != phase.Passes.end() && first->Raster == cube.Raster ) cube.Target = first->Target;
+        }
         phase.Passes.push_back( std::move( cube ) );
         CollectCasters( phase, passIndex, pass );
     }

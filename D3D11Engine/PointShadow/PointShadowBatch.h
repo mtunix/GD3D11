@@ -1,9 +1,10 @@
 #pragma once
 // Every point-light caster pass of a frame, drawn together. Queueing a pass collects its casters into storage all passes
-// share; Flush then draws caster type by caster type, each caster into every light (and face) that sees it, so shaders
-// bind once per type and only the cube CB, depth target and viewport change between draws.
+// share; Flush then draws depth target by depth target (a cube, a face or a whole shared array), each with its casters
+// type by type, so a target is bound once and shaders change at most three times in it.
 
 #include "../pch.h"
+#include "../ConstantBufferPool.h"
 #include <functional>
 
 class zCMaterial;
@@ -22,6 +23,12 @@ struct CasterMeshDraw {
     UINT Offset = 0;
     zCTexture* AlphaTexture = nullptr;     // null: opaque, drawn without a pixel shader
     zCMaterial* Material = nullptr;        // for the alpha cutout's texAniMap scroll
+};
+
+/** A caster's constants in the frame's CB ring, shared by every target that draws it. */
+struct PooledCB {
+    ConstantBufferAllocation CB{};
+    uint32_t Generation = 0;   // ConstantBufferPool::GetGeneration, which starts at 1
 };
 
 namespace PointShadowBatch {

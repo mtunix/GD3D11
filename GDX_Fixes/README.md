@@ -42,6 +42,7 @@ SaveWriteBuffer=0
 | `RemoveVobFromLeafs` | G2, G1 | Lights leave BSP leaf light lists by swap-with-last instead of shifting the rest. |
 | `RayPolyIntersectionSSE` | G2, G1 | Ray/polygon collision tests on SSE2 instead of x87, same hit/miss decisions. |
 | `MeshRaySSE` | G2, G1 | Rays against meshes (floor search, camera, character collision) test four triangle planes at once on SSE2 and leave only possible hits to the engine's own test; same results. `-GMESHRAYVERIFY` compares every ray. |
+| `CollisionDebugText` | G2, G1 | The collision check of a moving vob no longer builds two debug strings that nobody reads (several heap allocations per moving vob and frame). |
 | `ReleaseVobLightRefsOnce` | G2, G1 | World disposal clears the vob light cache once instead of once per vob (30-50 ms per load). |
 | `FloorCeilSSE` | G2, G1 | The exe's `floor()`/`ceil()` on SSE2 instead of two x87 rounding-mode switches per call: ~137 ns -> ~5 ns, bit-exact (particles, light animation, model animation). `-GFLOORVERIFY` compares every call. |
 | `UnpackQuatSSE` | G2, G1 | Off by default. Animation: packed bone rotations decoded on SSE2 (1: bit-exact, 2/fast: rsqrt, <=2e-7 error). Measured gain ~1.4 ns per call, too small to matter. `-GUNPACKQUATVERIFY` compares every call. |

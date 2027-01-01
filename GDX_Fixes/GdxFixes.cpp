@@ -32,6 +32,7 @@ namespace {
         &Fixes::RemoveVobFromLeafs,
         &Fixes::RayPolyIntersectionSSE,
         &Fixes::MeshRaySSE,
+        &Fixes::CollisionDebugText,
         &Fixes::ReleaseVobLightRefsOnce,
         &Fixes::FloorCeilSSE,
         &Fixes::UnpackQuatSSE,

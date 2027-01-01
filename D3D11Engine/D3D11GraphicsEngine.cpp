@@ -4610,6 +4610,34 @@ XRESULT D3D11GraphicsEngine::OnStartWorldRendering() {
         } );
     }
 
+    // Volumetric light over fog and mist; what is drawn after it does not get any
+    bool volumetricLayerDrawn = false;
+    if ( rendererState.RendererSettings.VolumetricLevel() != GothicRendererSettings::VOLUMETRIC_LIGHT_OFF ) {
+        const INT2 layerSize( std::max( 1, ( GetResolution().x + 1 ) / 2 ), std::max( 1, ( GetResolution().y + 1 ) / 2 ) );
+        RGResourceHandle volumetricHandle = RG_INVALID_HANDLE;
+        graph.AddPass( RG_PASS_NAME("Generate Volumetric Light"), [&]( RGBuilder& builder, RenderPass& pass ) {
+            volumetricHandle = builder.CreateTexture( { static_cast<uint32_t>( layerSize.x ), static_cast<uint32_t>( layerSize.y ), DXGI_FORMAT_R16G16B16A16_FLOAT, L"VolumetricLight" } );
+            builder.Write( volumetricHandle );
+            pass.m_executeCallback = [this, layerSize, volumetricHandle, &volumetricLayerDrawn]( const RenderGraph& graph ) {
+                TracyD3D11ZoneCGX( "D3D11GraphicsEngine::Generate Volumetric Light" );
+                if ( auto* layer = graph.GetPhysicalTexture( volumetricHandle ) )
+                    volumetricLayerDrawn = GetShadowMaps()->RenderVolumetricLight( layer->GetRenderTargetView().Get(), layerSize, GetDepthBuffer()->GetShaderResView().Get() );
+            };
+        } );
+        graph.AddPass( RG_PASS_NAME("Composite Volumetric Light"), [&]( RGBuilder& builder, RenderPass& pass ) {
+            builder.Read( volumetricHandle );
+            builder.Read( backBufferHandle );
+            builder.Write( backBufferHandle );
+            pass.m_executeCallback = [this, layerSize, backBufferHandle, volumetricHandle, &volumetricLayerDrawn]( const RenderGraph& graph ) {
+                TracyD3D11ZoneCGX( "D3D11GraphicsEngine::Composite Volumetric Light" );
+                auto* backBuffer = graph.GetPhysicalTexture( backBufferHandle );
+                auto* layer = graph.GetPhysicalTexture( volumetricHandle );
+                if ( volumetricLayerDrawn && backBuffer && layer )
+                    GetShadowMaps()->CompositeVolumetricLight( backBuffer->GetRenderTargetView().Get(), layer->GetShaderResView().Get(), layerSize, GetDepthBuffer()->GetShaderResView().Get() );
+            };
+        } );
+    }
+
     graph.AddPass( RG_PASS_NAME("Reset RenderTargets (Fog)"), [&]( RGBuilder& builder, RenderPass& pass ) {
         builder.Write( backBufferHandle );
         pass.m_executeCallback = [this, backBufferHandle](const RenderGraph& graph) {

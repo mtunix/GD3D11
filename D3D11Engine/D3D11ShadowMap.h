@@ -131,6 +131,15 @@ public:
     void BindSampler( ID3D11DeviceContext1* context, UINT slot );
     void BindSamplerToCS( ID3D11DeviceContext1* context, UINT slot );
 
+    /** Volumetric light: marches the half-resolution layer. False = nothing to add this frame, the layer is unwritten. */
+    bool RenderVolumetricLight( ID3D11RenderTargetView* layerRTV, INT2 layerSize, ID3D11ShaderResourceView* sceneDepth );
+    /** ... and adds it to the scene. */
+    void CompositeVolumetricLight( ID3D11RenderTargetView* outputRTV, ID3D11ShaderResourceView* layerSRV, INT2 layerSize, ID3D11ShaderResourceView* sceneDepth );
+    /** The volumetric light holds shafts of the sun or the moon. */
+    bool IsVolumetricSunActive() const;
+    /** Share of the god rays' weight that is left beside the shafts, 1 = all. */
+    float GetGodRayShare() const;
+
     XRESULT PrepareRender();
 
     // Compute cascade split distances.
@@ -229,6 +238,7 @@ private:
     std::array<CameraReplacement, MAX_CSM_CASCADES> m_CascadeCRs;
     std::array<std::unique_ptr<D3D11RenderQueue>, MAX_CSM_CASCADES> m_RenderQueues;
     std::vector<float> m_CascadeSplits;
+    float m_VolumetricMaxDepth = 0.0f;   // the volumetric layer's depth cap, for its composite
     std::array<bool, MAX_CSM_CASCADES> m_ShouldUpdateCascade = { true, true, true, true };
     // See NoteCascadeAnimatedCasters - keeps a cascade out of the lazy-update skip while it holds a
     // per-frame-deformed caster.

@@ -160,7 +160,7 @@ void LegacyCubeLightState::Render( bool forceUpdate ) {
         }
     }
 
-    XMFLOAT3 vobPos = info->Vob->GetPositionWorld();
+    XMFLOAT3 vobPos = info->GetLightPosition();
     const bool moved = !PointShadowPolicy::PositionEqualEps( m_Light.GetLastUpdatePosition(), vobPos );
 
     if ( moved ) {

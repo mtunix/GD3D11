@@ -271,6 +271,7 @@ void PSShadowClip( VS_DEPTH_OUT i )
 #define GHOSTCB_REGISTER b7
 #include "include/GhostCB.hlsl"
 #undef GHOSTCB_REGISTER
+#include "include/VolumetricLight.hlsl"
 
 struct VS_SKIN_IN
 {
@@ -310,7 +311,7 @@ float4 PSGhost( VS_DEPTH_OUT i ) : SV_TARGET
     // Linearize — m_SceneColor is a LINEAR HDR target on D3D12 (SrgbToLinear comes from PBRLighting.hlsl,
     // included above). D3D11's PS_TransparencySkel returns the raw texel because its HDR buffer is
     // gamma-space; porting that verbatim is what made ghosts read far too bright.
-    return float4( SrgbToLinear( t.rgb ), t.a * GhostAlpha );
+    return float4( SrgbToLinear( t.rgb ) + VolumetricLight( GhostVolumetricIndex, i.clip.xyz, smp ), t.a * GhostAlpha );
 }
 
 // --- G-buffer prepass variant: depth + motion vectors + normals (see include/MotionVectors.hlsl) ---

@@ -52,6 +52,7 @@ class D3D12VobArena;
 class D3D12GpuScene;
 class D3D12Ocean;
 class D3D12WaterRipples;
+class D3D12Volumetric;
 class D3D12SnowTracks;
 struct GpuSceneCasterView;
 struct GpuScenePointView;
@@ -94,6 +95,7 @@ class D3D12GraphicsEngine : public BaseGraphicsEngine {
     friend class D3D12PointShadows;
     friend class D3D12Ocean;
     friend class D3D12WaterRipples;
+    friend class D3D12Volumetric;
     friend class D3D12SnowTracks;
     // Same deal: the VOB mega-buffer arena needs the allocator + the fence-deferred cleanup to swap its
     // buffers out from under frames that may still be reading them.
@@ -1654,6 +1656,7 @@ private:
     D3D12ShadowMap     m_ShadowMap;
     D3D12PointShadows  m_PointShadows;
     std::unique_ptr<D3D12WaterRipples> m_WaterRipples;   // wake ripple field (D3D12WaterRipples.h); created in the constructor
+    std::unique_ptr<D3D12Volumetric> m_Volumetric;       // volumetric light (D3D12Volumetric.h); created in the constructor
     std::unique_ptr<D3D12SnowShell> m_SnowShell;         // snow as geometry (D3D12SnowShell.h); created in the constructor
     std::unique_ptr<D3D12SnowTracks> m_SnowTracks;       // footprint map + actor probes (D3D12SnowTracks.h); created in the constructor
     std::unique_ptr<D3D12Ocean> m_Ocean;   // optional FFT ocean (D3D12Ocean.h); created in the constructor
@@ -1777,6 +1780,7 @@ private:
     // Light-cull pipeline (RootSig/PSO/blob) now lives in m_Pipelines.LightCull
     Microsoft::WRL::ComPtr<Rhi::Resource> m_LightGridBuffer;    // RWStructuredBuffer<uint>, LightGridStride() words per cluster
     UINT m_LightGridCapacity = 0;                               // words per cluster the buffer has room for
+    float LightGridFarZ() const;                                // view depth the grid's last slice starts from
     UINT LightGridStride() const;                               // words per cluster this frame's light count needs
     bool EnsureLightGrid();                                     // grows the buffer to LightGridStride()
     UINT m_NumTilesX = 0;

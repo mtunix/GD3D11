@@ -6994,6 +6994,10 @@ XRESULT GothicAPI::SaveMenuSettings( const std::string& file ) {
     WritePrivateProfileStringA( "General", "FogZoneSpeed", float_to_string( s.FogZoneSpeed, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "FogZoneDistance", float_to_string( s.FogZoneDistance, 0 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "FogZoneAbsorption", float_to_string( s.FogZoneAbsorption, 2 ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "General", "VolumetricLight", to_string_locale_independent( static_cast<int>( s.VolumetricLight ) ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "General", "VolumetricSunStrength", float_to_string( s.VolumetricSunStrength, 2 ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "General", "VolumetricLightsStrength", float_to_string( s.VolumetricLightsStrength, 2 ).c_str(), ini.c_str() );
+    WritePrivateProfileStringA( "General", "CalmFireLight", to_string_locale_independent( s.CalmFireLight ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "DynamicWeather", to_string_locale_independent( s.DynamicWeather ? TRUE : FALSE ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "WeatherVariety", float_to_string( s.WeatherVariety, 2 ).c_str(), ini.c_str() );
     WritePrivateProfileStringA( "General", "WeatherBias", float_to_string( s.WeatherBias, 2 ).c_str(), ini.c_str() );
@@ -7321,6 +7325,11 @@ XRESULT GothicAPI::LoadMenuSettings( const std::string& file ) {
         s.FogZoneSpeed = std::clamp( GetPrivateProfileFloatA( "General", "FogZoneSpeed", ds.FogZoneSpeed, ini.c_str() ), 0.0f, 10.0f );
         s.FogZoneDistance = std::clamp( GetPrivateProfileFloatA( "General", "FogZoneDistance", ds.FogZoneDistance, ini.c_str() ), 5000.0f, 150000.0f );
         s.FogZoneAbsorption = std::clamp( GetPrivateProfileFloatA( "General", "FogZoneAbsorption", ds.FogZoneAbsorption, ini.c_str() ), 0.0f, 1.0f );
+        s.VolumetricLight = static_cast<GothicRendererSettings::E_VolumetricLight>( std::clamp<INT>( GetPrivateProfileIntA( "General", "VolumetricLight", ds.VolumetricLight, ini.c_str() ),
+            GothicRendererSettings::VOLUMETRIC_LIGHT_OFF, GothicRendererSettings::VOLUMETRIC_LIGHT_ULTRA ) );
+        s.VolumetricSunStrength = std::clamp( GetPrivateProfileFloatA( "General", "VolumetricSunStrength", ds.VolumetricSunStrength, ini.c_str() ), 0.0f, 3.0f );
+        s.VolumetricLightsStrength = std::clamp( GetPrivateProfileFloatA( "General", "VolumetricLightsStrength", ds.VolumetricLightsStrength, ini.c_str() ), 0.0f, 3.0f );
+        s.CalmFireLight = GetPrivateProfileBoolA( "General", "CalmFireLight", ds.CalmFireLight, ini );
         s.DynamicWeather = GetPrivateProfileBoolA( "General", "DynamicWeather", ds.DynamicWeather, ini );
         s.WeatherVariety = std::clamp( GetPrivateProfileFloatA( "General", "WeatherVariety", ds.WeatherVariety, ini.c_str() ), 0.0f, 1.0f );
         s.WeatherBias = std::clamp( GetPrivateProfileFloatA( "General", "WeatherBias", ds.WeatherBias, ini.c_str() ), -1.0f, 1.0f );

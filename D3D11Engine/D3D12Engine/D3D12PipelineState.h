@@ -643,6 +643,17 @@ public:
         Microsoft::WRL::ComPtr<Rhi::PipelineState> CompositePSO;
     };
 
+    // Volumetric light (Shaders/D3D12/Volumetric.hlsl): three compute passes over the froxel grid + a fullscreen add.
+    struct VolumetricPipeline {
+        Microsoft::WRL::ComPtr<Rhi::RootSignature> GridRootSig;
+        Microsoft::WRL::ComPtr<ID3DBlob>            SunCsBlob, LocalCsBlob, IntegrateCsBlob;
+        Microsoft::WRL::ComPtr<Rhi::PipelineState> SunPSO, LocalPSO, IntegratePSO;
+        Microsoft::WRL::ComPtr<Rhi::RootSignature> CompositeRootSig;
+        Microsoft::WRL::ComPtr<ID3DBlob>            CompositeVsBlob;
+        Microsoft::WRL::ComPtr<ID3DBlob>            CompositePsBlob;
+        Microsoft::WRL::ComPtr<Rhi::PipelineState> CompositePSO;
+    };
+
     // GPU-driven instanced-VOB culling. The CPU-side collection only distance-culls (see
     // RndCullContext::drawFlags.SkipVobFrustumCull); these four compute passes do the rest on the GPU:
     // Shaders/D3D12/HiZ.hlsl builds a min-reduced (conservative, reversed-Z) depth pyramid from the
@@ -847,6 +858,7 @@ public:
     bool CreateFog();         // height fog + god rays: 2 god-ray compute PSOs + the fullscreen composition PSO
     bool CreateLowClouds();   // low clouds: the half-res march (compute) + the composite (fullscreen blend)
     bool CreateFogZones();    // fog zone volumes: the half-res march (compute) + the composite (fullscreen blend)
+    bool CreateVolumetric();  // volumetric light: sun, lamps and integration (compute) + the composite (fullscreen add)
     bool CreateAdvanceRain(); // rain/snow particle advance compute (b0 32-bit consts, t0 static SRV, u0 dynamic UAV)
     bool CreateRainDraw();    // rain/snow billboard draw (b0 ViewProj, b1 particle info, t0/t1 root SRVs, no IA)
     bool CreateCull();        // Hi-Z build + GPU VOB cull/compact + indirect-arg patch compute pipelines
@@ -944,6 +956,7 @@ public:
     FogPipeline      Fog;        // height fog + god rays (Shaders/D3D12/HeightFog.hlsl + GodRays.hlsl)
     LowCloudPipeline LowClouds;  // low clouds (Shaders/D3D12/LowClouds.hlsl)
     FogZonePipeline ZoneFog;     // fog zone volumes (Shaders/D3D12/FogZones.hlsl)
+    VolumetricPipeline Volumetric;
     ComputePipeline  AdvanceRain;   // rain/snow particle advance (Shaders/D3D12/AdvanceRain.hlsl)
     RainDrawPipeline RainDraw;      // rain/snow billboard draw (Shaders/D3D12/Rain.hlsl)
     CullPipeline     Cull;          // Hi-Z build + GPU VOB cull (Shaders/D3D12/HiZ.hlsl + VobCull.hlsl)

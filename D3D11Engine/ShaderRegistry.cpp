@@ -511,6 +511,12 @@ void ShaderRegistry::Build() {
             .with_macros( pointShadowMacroBuilder )
             .with_category( ShaderCategory::LightsAndShadows ) );
 
+        Shaders.push_back( ShaderInfo::make<PShaderID::PS_PFX_VolumetricLight>( "PS_PFX_VolumetricLight.hlsl" )
+            .with_macros( shadowMacroBuilder )
+            .with_category( ShaderCategory::LightsAndShadows ) );
+        Shaders.push_back( ShaderInfo::make<PShaderID::PS_PFX_VolumetricLightComposite>( "PS_PFX_VolumetricLightComposite.hlsl" )
+            .with_macros( sceneColorDither ) );
+
         Shaders.push_back( ShaderInfo::make<CShaderID::CS_PFX_GodRayMask>( "CS_PFX_GodRayMask.hlsl" ));
 
         Shaders.push_back( ShaderInfo::make<CShaderID::CS_PFX_GodRayZoom>( "CS_PFX_GodRayZoom.hlsl" ));

@@ -780,6 +780,22 @@ void RenderEffectsTab( GothicRendererSettings& settings, ShaderCategory& shaders
         ReloadD3D11Shaders( ShaderCategory::Other );
     }
 
+    constexpr ListItem<GothicRendererSettings::E_VolumetricLight> volumetricLight[] = {
+        { "Off", GothicRendererSettings::VOLUMETRIC_LIGHT_OFF, "No light in the air, no cost." },
+        { "Low", GothicRendererSettings::VOLUMETRIC_LIGHT_LOW, "Soft, coarse shafts. The cheapest level." },
+        { "Medium", GothicRendererSettings::VOLUMETRIC_LIGHT_MEDIUM, "Clearer shafts at a moderate cost." },
+        { "High", GothicRendererSettings::VOLUMETRIC_LIGHT_HIGH, "Finer steps in depth, for narrow shafts and small lamps." },
+        { "Ultra", GothicRendererSettings::VOLUMETRIC_LIGHT_ULTRA, "The finest steps. Expensive for a small gain over High." },
+    };
+    ComboRow( "Volumetric Light", "##VolumetricLight", volumetricLight, &settings.VolumetricLight, IsD3D12()
+        ? "Sun and moon draw shafts through trees, gates and windows, and torches, lamps, fires and spells\n"
+          "glow in the air around them. Costs GPU time in every scene, more with each level.\n\n"
+          "The shafts need Shadows, the glow needs Dynamic Lighting. Integrated GPUs always use Low."
+        : "Sun and moon draw shafts through trees, gates and windows, and torches, lamps, fires and spells\n"
+          "glow in the air around them. Costs GPU time in every scene, more with each level.\n\n"
+          "The shafts need Shadows, the glow needs Dynamic Lighting and Clustered Lighting.\n"
+          "Only on feature level 11 GPUs." );
+
     CheckRow( "Depth of Field", &settings.EnableDoF, "Blurs whatever the camera isn't focused on.", "DepthOfField" );
     ImGui::BeginDisabled( !settings.EnableDoF );
     SliderFloatRow( "Focus Range", "##DoFFocusRange", &settings.DoFFocusRange, 500.0f, 50000.0f, "%.0f",

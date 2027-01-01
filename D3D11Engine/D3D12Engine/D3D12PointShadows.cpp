@@ -252,7 +252,7 @@ bool D3D12PointShadows::CreateCubeArrays( bool full, UINT staticSlots, UINT dynS
 	const UINT staticPages = full ? PointShadowPagesFor( staticSlots, kStaticCubeSize ) : 1;
 	const UINT dynPages = full ? PointShadowPagesFor( dynSlots, kDynCubeSize ) : 1;
 
-	// Born in PIXEL_SHADER_RESOURCE, the resting state Phase D returns pages to: barriers are per page, so a page
+	// Born in ALL_SHADER_RESOURCE, the resting state Phase D returns pages to: barriers are per page, so a page
 	// the pass never touches must already be in the state the lit pass can sample. NORMAL-Z: clear 1.0, LESS_EQUAL.
 	D3D12_RESOURCE_DESC dd = {};
 	dd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -268,13 +268,13 @@ bool D3D12PointShadows::CreateCubeArrays( bool full, UINT staticSlots, UINT dynS
 	clear.Format = DXGI_FORMAT_D16_UNORM;
 	clear.DepthStencil.Depth = 1.0f;
 	Microsoft::WRL::ComPtr<Rhi::Resource> newStatic, newDyn;
-	if ( FAILED( m_E->m_Rhi->CreateResource( D3D12_HEAP_TYPE_DEFAULT, &dd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear,
+	if ( FAILED( m_E->m_Rhi->CreateResource( D3D12_HEAP_TYPE_DEFAULT, &dd, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, &clear,
 		newStatic.ReleaseAndGetAddressOf(), Rhi::RESOURCE_FLAG_TRACK_LAYOUT ) ) )
 		return false;
 	newStatic->SetName( full ? L"PointShadowStaticAtlas(D16)" : L"PointShadowStaticPlaceholder(D16)" );
 	D3D12_RESOURCE_DESC yd = dd;
 	yd.DepthOrArraySize = static_cast<UINT16>( dynPages );
-	if ( FAILED( m_E->m_Rhi->CreateResource( D3D12_HEAP_TYPE_DEFAULT, &yd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear,
+	if ( FAILED( m_E->m_Rhi->CreateResource( D3D12_HEAP_TYPE_DEFAULT, &yd, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, &clear,
 		newDyn.ReleaseAndGetAddressOf(), Rhi::RESOURCE_FLAG_TRACK_LAYOUT ) ) )
 		return false;
 	newDyn->SetName( full ? L"PointShadowDynAtlas(D16)" : L"PointShadowDynPlaceholder(D16)" );
@@ -333,8 +333,8 @@ bool D3D12PointShadows::CreateCubeArrays( bool full, UINT staticSlots, UINT dynS
 	m_DynSrvSlot = dynSrv;
 	m_StaticPageCount = staticPages;
 	m_DynPageCount = dynPages;
-	for ( D3D12_RESOURCE_STATES& st : m_StaticPageState ) st = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-	for ( D3D12_RESOURCE_STATES& st : m_DynPageState ) st = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+	for ( D3D12_RESOURCE_STATES& st : m_StaticPageState ) st = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
+	for ( D3D12_RESOURCE_STATES& st : m_DynPageState ) st = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
 	m_CubesFull = full;
 	m_NeedsInitialClear = full;
 	m_NeedsPlaceholderClear = !full;
@@ -348,8 +348,8 @@ void D3D12PointShadows::RecordPlaceholderClear( D3D12CmdList& cmdList ) {
 	if ( !cmdList || !m_NeedsPlaceholderClear || m_CubesFull || !m_StaticCube || !m_DynCube ) return;
 	m_NeedsPlaceholderClear = false;
 	D3D12ResourceTransition barriers[2] = {
-		{ m_StaticCube.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, 0 },
-		{ m_DynCube.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, 0 } };
+		{ m_StaticCube.Get(), D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, 0 },
+		{ m_DynCube.Get(), D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE, 0 } };
 	cmdList->TransitionBarriers( barriers, 2 );
 	cmdList->ClearDepthStencilView( PageDsv( m_StaticDsvHeap.Get(), 0 ), D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr );
 	cmdList->ClearDepthStencilView( PageDsv( m_DynDsvHeap.Get(), 0 ), D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr );
@@ -1532,7 +1532,7 @@ void D3D12PointShadows::Record( D3D12CmdList& cmdList ) {
 	// The pure-D3D12 half of the pass: no Gothic access whatsoever, so it is safe on a pool thread. Phases mirror
 	// Prepare()'s comment: A) static casters into m_StaticCube, C) the movers into their own m_DynCube, cleared
 	// per slot, D) hand the touched slots of BOTH arrays back to the lit pass as
-	// PIXEL_SHADER_RESOURCE. There is no phase B any more — see the header on why the copy is gone.
+	// ALL_SHADER_RESOURCE. There is no phase B any more — see the header on why the copy is gone.
 	if ( !cmdList || !m_PassReady ) return;
 
 	const auto& psPipe = m_E->m_Pipelines.PointShadow;
@@ -1555,7 +1555,7 @@ void D3D12PointShadows::Record( D3D12CmdList& cmdList ) {
 	cmdList->IASetPrimitiveTopology( D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST );
 
 
-	// ---- Per-page barriers: only the pages holding a slot this pass touches leave PIXEL_SHADER_RESOURCE (see
+	// ---- Per-page barriers: only the pages holding a slot this pass touches leave ALL_SHADER_RESOURCE (see
 	// m_StaticPageState). Batched into g_PsBarriers and issued in one call per phase, one pipeline flush per phase.
 	auto pushPage = [&]( Rhi::Resource* res, D3D12_RESOURCE_STATES* pageStates, UINT page, D3D12_RESOURCE_STATES after ) {
 		if ( pageStates[page] == after ) return;   // already there — no redundant barrier
@@ -1669,7 +1669,7 @@ void D3D12PointShadows::Record( D3D12CmdList& cmdList ) {
 			flushBarriers();
 			for ( UINT p = 0; p < pages; ++p )
 				cmdList->ClearDepthStencilView( PageDsv( heap, p ), D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr );
-			for ( UINT p = 0; p < pages; ++p ) pushPage( res, states, p, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE );
+			for ( UINT p = 0; p < pages; ++p ) pushPage( res, states, p, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE );
 			flushBarriers();
 			};
 		clearAll( m_StaticCube.Get(), m_StaticPageState, m_StaticPageCount, m_StaticDsvHeap.Get() );
@@ -1793,7 +1793,7 @@ void D3D12PointShadows::Record( D3D12CmdList& cmdList ) {
 		cmdList->RSSetViewports( 1, &pageVp );
 		cmdList->RSSetScissorRects( 1, &pageSc );
 		faceCbTier = kFaceCbStride / 2;   // the overlay atlas's tiles (WriteFaceCb)
-		// The dynamic array rests in PIXEL_SHADER_RESOURCE (it is sampled by the lit pass), so every slot that is
+		// The dynamic array rests in ALL_SHADER_RESOURCE (it is sampled by the lit pass), so every slot that is
 		// about to be cleared+drawn needs pulling into DEPTH_WRITE. Only slots with actual draws appear here — a
 		// scheduled light whose overlay resolved to nothing touches neither the cube nor a barrier; it just drops
 		// its dynamicValid below and the shader stops reading the array for it.
@@ -1839,17 +1839,17 @@ void D3D12PointShadows::Record( D3D12CmdList& cmdList ) {
 		}
 	}
 
-	// ============================ Phase D — touched slots -> PIXEL_SHADER_RESOURCE for the lit pass ==============
-	// PIXEL_SHADER_RESOURCE is the active cube's RESTING state (it is created that way), so only the slots this
+	// ============================ Phase D — touched slots -> ALL_SHADER_RESOURCE for the lit pass ==============
+	// ALL_SHADER_RESOURCE is the active cube's RESTING state (it is created that way), so only the slots this
 	// pass pulled out of it need returning — untouched slots, including winners the round-robin skipped, are
 	// already sampleable and are never named in a barrier. Slots in g_PsLights that ended up doing no work at all
 	// never left PSR either, and pushSlot drops those as redundant.
 	for ( const PointShadowLightRecord& L : g_PsLights ) {
-		pushSlot( m_StaticCube.Get(), m_StaticPageState, kStaticCubeSize, L.staticSlot, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE );
+		pushSlot( m_StaticCube.Get(), m_StaticPageState, kStaticCubeSize, L.staticSlot, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE );
 		// ...and the overlay array, which is sampled as well. pushSlot drops this as redundant for every slot
 		// Phase C did not actually draw into, so it costs nothing for lights with no casters in range.
 		if ( L.dynSlot >= 0 )
-			pushSlot( m_DynCube.Get(), m_DynPageState, kDynCubeSize, static_cast<UINT>( L.dynSlot ), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE );
+			pushSlot( m_DynCube.Get(), m_DynPageState, kDynCubeSize, static_cast<UINT>( L.dynSlot ), D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE );
 	}
 	flushBarriers();
 	// Leave nothing bound: the cube DSVs this list used have just left DEPTH_WRITE, and a DSV that is still the

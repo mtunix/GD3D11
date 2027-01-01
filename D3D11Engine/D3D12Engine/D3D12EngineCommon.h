@@ -215,6 +215,13 @@ static_assert( sizeof( FogConstants ) == 32, "FogConstants must be 8 DWORDs to m
 // exported for the passes that live in their own TU and bind the same b1.
 FogConstants MakeSceneFogConstants();
 
+// Coverage of the height fog this frame after fog zone and weather (HeightfogConstantBuffer's density half), D3D12Fog.cpp.
+struct HeightFogShape {
+    float Density, Falloff, Height;
+    float WeightZNear, WeightZFar;
+};
+HeightFogShape MakeHeightFogShape();
+
 // Upload-heap type for every persistently-mapped ring / staging allocation. GPU_UPLOAD (Caps::GpuUploadHeap)
 // tanked FPS on per-frame dynamic updates (FF vertex streams), so it stays UPLOAD.
 inline D3D12_HEAP_TYPE DefaultUploadHeapType = D3D12_HEAP_TYPE_UPLOAD;
@@ -411,8 +418,9 @@ inline D3D12_RESOURCE_BARRIER TransitionBarrier( ID3D12Resource* res, D3D12_RESO
 // scaled so its Rec.709 luminance equals that of the raw c/255 value. So the light keeps the brightness it had
 // when c/255 was used directly as linear (nothing to retune), and only the chromaticity becomes correct: a torch
 // at (255,153,77) was (1,.6,.3) "linear", which renders far whiter than authored; now (1.49,.47,.11), same luminance.
-inline DirectX::XMFLOAT3 GothicLightColorToLinear( uint32_t argb, float factor ) {
-    const float g[3] = { ( ( argb >> 16 ) & 0xFF ) / 255.0f, ( ( argb >> 8 ) & 0xFF ) / 255.0f, ( argb & 0xFF ) / 255.0f };
+// Takes VobLightInfo::GetLightColor, c/255.
+inline DirectX::XMFLOAT3 GothicLightColorToLinear( const DirectX::XMFLOAT3& gamma, float factor ) {
+    const float g[3] = { gamma.x, gamma.y, gamma.z };
     float l[3];
     for ( int i = 0; i < 3; ++i )
         l[i] = g[i] <= 0.04045f ? g[i] / 12.92f : std::pow( ( g[i] + 0.055f ) / 1.055f, 2.4f );

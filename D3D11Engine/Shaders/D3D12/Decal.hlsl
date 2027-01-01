@@ -162,14 +162,22 @@ float4 PSMainBlend( VS_OUT i ) : SV_TARGET // transparent — the PSO blend stat
     //     second time and a floor stain reads as a black blob.
     // Same split Fx.hlsl makes for the quad marks, which carry the identical blend modes.
     float3 rgb = albedo;
-    if ( i.lit > 1.5 ) return float4( albedo, pow( t.a * i.alpha, 2.2 ) );   // dark indoor world (no fog), see BlendAlphaOverDark
+    const uint fogFrame = i.fogBits & 0x0FFFFFFFu;
+    const uint fogMode = i.fogBits >> 28;
+    [branch] if ( i.lit > 1.5 )   // dark indoor world (no fog), see BlendAlphaOverDark
+    {
+        [branch] if ( fogMode == TF_MODE_BLEND ) rgb += TransparencyVolumetricLight( fogFrame - 1u, i.clip.xyz, smp );
+        return float4( rgb, pow( t.a * i.alpha, 2.2 ) );
+    }
     [branch] if ( i.lit != 0.0 && t.a * i.alpha <= 0.0 ) return 0.0;   // blends to nothing: skip light and fog
     [branch] if ( i.lit != 0.0 ) rgb = ShadeDecal( albedo, i.wpos, i.wnrm, i.clip.xyz, uint2( 0, 0 ) );
     // Drawn after the fullscreen fog, so it fogs itself, toward what its blend mode fades out to
-    const uint fogFrame = i.fogBits & 0x0FFFFFFFu;
-    const uint fogMode = i.fogBits >> 28;
     if ( fogMode == TF_MODE_MODULATE2 ) rgb = Modulate2Source( t.rgb );
     [branch] if ( fogFrame != 0u )
-        rgb = ApplyTransparencyFog( LoadTransparencyFrame( fogFrame - 1u ), fogMode, rgb, i.wpos );
+    {
+        const TransparencyFrameData tf = LoadTransparencyFrame( fogFrame - 1u );
+        rgb = ApplyTransparencyFog( tf, fogMode, rgb, i.wpos );
+        [branch] if ( fogMode == TF_MODE_BLEND ) rgb += VolumetricLight( tf.VolumetricIndex, i.clip.xyz, smp );
+    }
     return float4( rgb, t.a * i.alpha );
 }

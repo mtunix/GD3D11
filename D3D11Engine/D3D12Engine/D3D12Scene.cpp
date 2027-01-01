@@ -51,6 +51,7 @@
 #include "D3D12VisGBuffer.h"
 #include "D3D12VisResolve.h"
 #include "D3D12SnowShell.h"
+#include "D3D12Volumetric.h"
 #include "InstancingUtils.h"
 #include "../ThreadPool.h"   // Engine::RenderingThreadPool — MT shadow-cascade cull/record fan-out
 
@@ -433,6 +434,7 @@ void D3D12GraphicsEngine::OnVobsReset() {
     // Every VobLightInfo is deleted with the vobs; no slot may keep naming one.
     m_PointShadows.ReleaseAllSlots();
     m_VisPick->Invalidate();
+    m_Volumetric->ResetHistory();
 }
 
 
@@ -449,6 +451,7 @@ void D3D12GraphicsEngine::OnWorldMeshReset() {
     m_ShadowMap.InvalidateSunBlockers();
     m_WorldTessTableVersion = UINT32_MAX;   // re-evaluated next frame; an empty table releases the resource
     m_MaterialMapsTexVersion = UINT32_MAX;
+    m_Volumetric->ResetHistory();
 }
 
 
@@ -462,6 +465,7 @@ void D3D12GraphicsEngine::OnLoadWorld()
     m_WorldTessTableVersion = UINT32_MAX;
     m_MaterialMapsTexVersion = UINT32_MAX;
     m_MenuBackdropValid = false;   // shows the old world
+    m_Volumetric->ResetHistory();
     g_vobInfoVisualToBucket.clear();
     g_vobInfoVisualIndexToVisualInfo.clear();
     g_GeometryPassVobs.Reset();
@@ -1064,6 +1068,11 @@ static UINT WantedLightGridStride( UINT lights ) {
 }
 
 
+float D3D12GraphicsEngine::LightGridFarZ() const {
+	return GetClusterFarZ();
+}
+
+
 UINT D3D12GraphicsEngine::LightGridStride() const {
 	// Capped to the buffer: root SRVs have no bounds check, so a failed grow drops the farthest lights instead.
 	return std::min( WantedLightGridStride( m_FrameLightCount ), m_LightGridCapacity );
@@ -1111,6 +1120,7 @@ namespace {
 	// slot selector's own dome-swept candidate for the same light, so both agree on which cube it samples.
 	struct FrameLightCand {
 		zCVobLight* vob;
+		VobLightInfo* info;
 		XMFLOAT3    pos;
 		float       range;
 		float       distSq;
@@ -1157,8 +1167,9 @@ namespace {
 
 	// Eligible when the cube would hold the world mesh alone anyway: a level light Gothic marks static whose
 	// category is not opted into VOB/NPC casters. One cube occludes a room's fill lights about equally.
-	bool IsClusterEligible( const PointLightSlotSelector::Candidate& c ) {
-		return c.light && c.light->IsStaticVobLight && c.restrictToWorld;
+	// Glowing lamps keep their own: the air around them would show the shadows of a cube metres away.
+	bool IsClusterEligible( const PointLightSlotSelector::Candidate& c, bool lampsGlow ) {
+		return c.light && c.light->IsStaticVobLight && c.restrictToWorld && !( lampsGlow && c.light->Fire.HasFlame );
 	}
 
 	void AssignStaticLightClusters( std::vector<PointLightSlotSelector::Candidate>& cands ) {
@@ -1167,13 +1178,14 @@ namespace {
 		static const void* s_clusterWorld = nullptr;
 		const void* world = Engine::GAPI->GetLoadedWorldInfo() ? Engine::GAPI->GetLoadedWorldInfo()->BspTree : nullptr;
 		if ( world != s_clusterWorld ) { g_StaticClusters.clear(); s_clusterWorld = world; }
+		const bool lampsGlow = Engine::GAPI->GetRendererState().RendererSettings.VolumetricLevel() != GothicRendererSettings::VOLUMETRIC_LIGHT_OFF;
 
 		// Pass 1 - fold this frame's candidates into the per-cell state (all grow-only). The DOME sweep, not
 		// the visible set, so a cell's extents no longer depend on where the camera looks.
 		static gtl::flat_hash_map<uint64_t, UINT> s_cellCount;   // frame path: capacity reused, no realloc
 		s_cellCount.clear();
 		for ( const PointLightSlotSelector::Candidate& c : cands ) {
-			if ( !IsClusterEligible( c ) ) continue;
+			if ( !IsClusterEligible( c, lampsGlow ) ) continue;
 			const XMINT3 cell = ClusterCellOf( c.shadowOrigin );
 			const uint64_t key = ClusterKeyOf( cell );
 			++s_cellCount[key];
@@ -1197,7 +1209,7 @@ namespace {
 		// cube up to a half-diagonal away and inflate its range for no benefit. seenCount is monotonic, so a cell
 		// never flips back and forth as members come and go.
 		for ( PointLightSlotSelector::Candidate& c : cands ) {
-			if ( !IsClusterEligible( c ) ) continue;
+			if ( !IsClusterEligible( c, lampsGlow ) ) continue;
 			const auto it = g_StaticClusters.find( ClusterKeyOf( ClusterCellOf( c.shadowOrigin ) ) );
 			if ( it == g_StaticClusters.end() || it->second.seenCount < 2 ) continue;
 			c.key = it->first;
@@ -1648,7 +1660,8 @@ void D3D12GraphicsEngine::BuildFrameLightBuffer() {
 		const bool isStatic = vob->IsStatic();
 		if ( isStatic && dropStaticLights ) continue;
 
-		const XMFLOAT3 pw = vob->GetPositionWorld();
+		li->UpdateFire();
+		const XMFLOAT3 pw = li->GetLightPosition();
 		const float range = vob->GetLightRange();
 		const float distSq = XMVectorGetX( XMVector3LengthSq( XMVectorSubtract( XMLoadFloat3( &pw ), camPos ) ) );
 
@@ -1658,7 +1671,7 @@ void D3D12GraphicsEngine::BuildFrameLightBuffer() {
 		const PointLightSlotSelector::Candidate* sc = candIt == s_candByVob.end() ? nullptr : candIt->second;
 		const uint32_t rtMask = !rtPoints ? 0u
 			: ( rtStaticOnly || ( sc && sc->restrictToWorld ) ) ? rtStaticMask : D3D12RayTracing::kMaskAll;
-		s_cands.push_back( { vob, pw, range, distSq, isStatic, isStatic && !li->IsPFXVobLight, li->IsIndoorVob, rtMask,
+		s_cands.push_back( { vob, li, pw, range, distSq, isStatic, isStatic && !li->IsPFXVobLight, li->IsIndoorVob, rtMask,
 			sc ? sc->shadowOrigin : pw, sc ? sc->shadowRange : range,
 			( pointShadowsOn && sc ) ? sc->key : 0ull, farFieldActive && li->FarFieldBaked } );
 	}
@@ -1695,9 +1708,10 @@ void D3D12GraphicsEngine::BuildFrameLightBuffer() {
 		// presets are all colour-animated) rendered at one fixed wrong colour instead of its animated one.
 		// Must stay exactly once per frame per light: DoAnimation advances colorAniActFrame by the frame time.
 		vob->DoAnimation();
+		cand.info->CalmColor();
 
 		// sRGB-decoded hue at the raw colour's luminance (GothicLightColorToLinear): c/255 used as linear was too white
-		const XMFLOAT3 lc = GothicLightColorToLinear( vob->GetLightColor(), lightFactor );   // 0xAARRGGBB
+		const XMFLOAT3 lc = GothicLightColorToLinear( cand.info->GetLightColor(), lightFactor );
 		const XMFLOAT3& pw = cand.pos;
 
 		GPULight& L = dst[count];
@@ -1714,7 +1728,8 @@ void D3D12GraphicsEngine::BuildFrameLightBuffer() {
 		L.RtFallbackRange = 1.0f;   // the clamp below shrinks it for static and indoor lights
 		L.FarFieldFade = cand.farField ? 1 : 0;
 		L.BakedLight = cand.baked ? 1 : 0;
-		L._ffPad1 = L._ffPad2 = 0;
+		L.GlowStrength = cand.info->GetGlowStrength( std::sqrt( cand.distSq ), cand.range );
+		L.GlowOffset = L.GlowStrength > 0.0f ? static_cast<int>( VobLightInfo::PackGlowOffset( cand.info->GetGlowOffset(), cand.info->Fire.InLantern ) ) : 0;
 		// A carried light (torch in hand) must not be shadowed by its carrier; carriers get their own instance mask
 		if ( cand.rtMask && vob->GetVobParent() ) {
 			static std::vector<const zCVob*> s_exclude;
@@ -1783,7 +1798,6 @@ void D3D12GraphicsEngine::BuildFrameLightBuffer() {
 		const uint64_t key = s_lightKeys[i];
 		if ( !key ) {
 			dst[i].Range *= target;
-			dst[i].ShadowRange = dst[i].Range;
 			continue;
 		}
 		const auto [it, fresh] = s_clampScale.try_emplace( key, ClampState{ target, s_clampFrame } );
@@ -1793,16 +1807,13 @@ void D3D12GraphicsEngine::BuildFrameLightBuffer() {
 		}
 		if ( it->second.scale >= 0.999f ) continue;    // fully unclamped
 		dst[i].Range *= it->second.scale;
-		// ShadowRange follows Range only while the light is UNSHADOWED: it is the cube's far-plane basis, so
-		// shrinking it under a light that has a cube compares against a projection it was never rendered with.
-		if ( dst[i].ShadowCubeIndex < 0 ) dst[i].ShadowRange = dst[i].Range;
 	}
 	// Without this the map keeps every light the session has ever seen. Swept rarely; walks the whole map.
 	if ( ( s_clampFrame % 1024 ) == 0 )
 		gtl::erase_if( s_clampScale, [&]( const auto& e ) { return s_clampFrame - e.second.lastFrame > 600; } );
 
 	// Glowing spell effects (last frame's particles): after the shadow selection and the clamp, which both walk
-	// s_cands in step with dst. Ray-traced shadows where available; never a cube.
+	// s_cands in step with dst. Ray-traced shadows where available; never a cube, no volumetric glow.
 	const UINT effectCount = lightSettings.GiLook.EffectLights ? static_cast<UINT>( m_EffectLights.size() ) : 0u;
 	for ( UINT ei = 0; ei < effectCount && count < m_LightBufferCapacity; ++ei ) {
 		const EffectLightInfo& e = m_EffectLights[ei];
@@ -1823,6 +1834,7 @@ void D3D12GraphicsEngine::BuildFrameLightBuffer() {
 	m_FrameLightCount = count;
 
 	if ( count ) memcpy( m_LightBufferPtr[frame], dst, static_cast<size_t>( count ) * sizeof( GPULight ) );
+	m_Volumetric->SetLights( dst, count );   // from the CPU copy, the ring must not be read back
 }
 
 
@@ -1924,6 +1936,7 @@ float D3D12GraphicsEngine::RtSunOnlyRadius() const {
 	const GothicRendererSettings& rs = Engine::GAPI->GetRendererState().RendererSettings;
 	// Asked again: the cascades are placed before this frame's trace decides
 	if ( !m_RtSunTraced || !RtSunWanted() ) return 0.0f;
+	if ( m_Volumetric->WantsSun() && !m_Volumetric->GridFailed() ) return 0.0f;   // the air takes its shadows from the near cascades
 	float radius = rs.RayTracedSunShadowDistance - D3D12RayTracing::SunFadeBand( rs.RayTracedSunShadowDistance );
 	// Grass past Vegetation.hlsl's mask cut-off (7000) shades from the CSM
 	if ( !Engine::GAPI->GetVegetationBoxes().empty() && rs.OutdoorSmallVobDrawRadius > 7000.0f )
@@ -2546,12 +2559,14 @@ void D3D12GraphicsEngine::DrawGhostRun( std::span<const TransparentItem> items )
 	const UINT frame = m_FrameIndex;
 	const auto now = Engine::GAPI->GetFrameNumber();
 	static std::vector<XMFLOAT4X4> ghostBoneCache;
+	const UINT volumetric = m_Volumetric ? m_Volumetric->FrameCbvSlot() : UINT_MAX;
 
 	// Order comes from the transparency queue, which sorts ghosts against every other blended drawable.
 	for ( const TransparentItem& item : items ) {
 		const uint32_t ghostIndex = queue.GetGhostIndex( item );
 		if ( ghostIndex >= transparencyVobs.size() ) continue;
 		const TransparencyVobInfo& info = transparencyVobs[ghostIndex];
+		const struct { float Alpha; UINT VolumetricIndex; } ghostCb = { info.alpha, volumetric };   // include/GhostCB.hlsl
 
 		// Skeletal ghosts (invisible/fading NPCs) — mirrors D3D11's DrawTransparencyVobs skeletalVob branch, minus
 		// its same-mesh Z-prepass (same simplification the non-skeletal ghost path already made). Bone transforms
@@ -2623,7 +2638,7 @@ void D3D12GraphicsEngine::DrawGhostRun( std::span<const TransparentItem> items )
 			m_CmdList->SetGraphicsRoot32BitConstants( 0, 16, &viewProj, 0 );
 			m_CmdList->SetGraphicsRootShaderResourceView( 1, m_SkeletalCBBuffer[frame]->GetGPUVirtualAddress() );   // t3
 			m_CmdList->SetGraphicsRoot32BitConstants( 2, 1, &instRow, 0 );                                       // b10.x
-			m_CmdList->SetGraphicsRoot32BitConstants( 3, 1, &info.alpha, 0 );
+			m_CmdList->SetGraphicsRoot32BitConstants( 3, 2, &ghostCb, 0 );
 			BindSkelPull( m_CmdList, m_Pipelines.GhostSkeletal.PullRootParam );
 
 			for ( auto const& [mat, meshList] : visual->SkeletalMeshes ) {
@@ -2696,7 +2711,7 @@ void D3D12GraphicsEngine::DrawGhostRun( std::span<const TransparentItem> items )
 							m_CmdList->SetPipelineState( m_Pipelines.Ghost.PSO.Get() );
 							m_CmdList->SetGraphicsRootSignature( m_Pipelines.Ghost.RootSig.Get() );
 							m_CmdList->SetGraphicsRoot32BitConstants( 0, 16, &viewProj, 0 );
-							m_CmdList->SetGraphicsRoot32BitConstants( 2, 1, &info.alpha, 0 );
+							m_CmdList->SetGraphicsRoot32BitConstants( 2, 2, &ghostCb, 0 );
 							ghostPipelineBound = true;
 						}
 						m_CmdList->SetGraphicsRoot32BitConstants( 1, 16, &attWorld, 0 );
@@ -2735,7 +2750,7 @@ void D3D12GraphicsEngine::DrawGhostRun( std::span<const TransparentItem> items )
 		m_CmdList->SetGraphicsRoot32BitConstants( 0, 16, &viewProj, 0 );
 		XMFLOAT4X4 world = vi->WorldMatrix;
 		m_CmdList->SetGraphicsRoot32BitConstants( 1, 16, &world, 0 );
-		m_CmdList->SetGraphicsRoot32BitConstants( 2, 1, &info.alpha, 0 );
+		m_CmdList->SetGraphicsRoot32BitConstants( 2, 2, &ghostCb, 0 );
 
 		MeshVisualInfo* visual = static_cast<MeshVisualInfo*>( vi->VisualInfo );
 		for ( auto const& materialMesh : visual->Meshes ) {
@@ -3544,6 +3559,7 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 	// Low clouds are marched before water, which reflects them, and blended in after the fog.
 	GenerateLowClouds();
 	GenerateFogZones();
+	m_Volumetric->Generate();   // reads the cascades, the point-shadow atlases, the light grid and the fog zones
 
 	// Water stays out of the queue: it samples the scene behind it, so it cannot be re-ordered freely.
 	DrawWaterSurfaces();
@@ -3555,6 +3571,7 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 		RenderFogAndGodRays( fogGraph );
 		AddLowCloudCompositePass( fogGraph );
 		AddFogZoneCompositePass( fogGraph );
+		m_Volumetric->AddCompositePass( fogGraph );
 		fogGraph.Compile();
 		fogGraph.Execute( m_CmdList );
 	}
@@ -3564,13 +3581,13 @@ XRESULT D3D12GraphicsEngine::OnStartWorldRendering() {
 	CollectTransparencyQueue();
 	CollectParticleEffects();   // after the queue: poly strips it adds join the next frame's
 
-	// Without fog the opaque snapshot above is the backdrop, unless nothing needed it this frame. Only additive
+	// Without fog and volumetric light the opaque snapshot above is the backdrop, unless nothing needed it this frame. Only additive
 	// draws read it; frames without one skip the full-screen copy (GpuDebug::TransparencyBackdropSkip).
 	// Reflective blended surfaces (frozen lakes) march the backdrop and its depth, so both are copied when one draws
 	m_FrameTransparentReflections = TransparentReflectionsActive();
 	const bool backdropSkip = GpuDebug::TransparencyBackdropSkip();
 	const BackdropReaders backdropReaders = CountBackdropReaders();
-	const bool backdrop = ( ( m_TransparencyFogActive || !m_OpaqueSceneCapturedThisFrame )
+	const bool backdrop = ( ( m_TransparencyFogActive || m_Volumetric->Active() || !m_OpaqueSceneCapturedThisFrame )
 		&& ( !backdropSkip || backdropReaders.Any() ) ) || m_FrameTransparentReflections;
 	LogBackdropDecision( backdropReaders, backdropSkip, backdrop );
 	// Particles only read behind their own quads

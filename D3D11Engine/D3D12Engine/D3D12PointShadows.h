@@ -14,7 +14,7 @@
 //                 casters into m_StaticCube. Usually a no-op: this is a cache.
 //   C) DYNAMIC  - clear this slot's m_DynCube face-set and draw the movers into it. Only for slots that
 //                 actually HAVE casters in range this frame.
-//   D) hand the touched slots of both arrays back to PIXEL_SHADER_RESOURCE for the lit pass.
+//   D) hand the touched slots of both arrays back to ALL_SHADER_RESOURCE for the lit pass.
 // There is no phase B: it used to copy each slot's 6 static faces into the active cube so the overlay could
 // be composited on top, 6 CopyTextureRegion + 18 barriers per light every frame. Two arrays and a min()
 // remove both that and the wipe it doubled as.
@@ -198,7 +198,7 @@ private:
     UINT m_FailedStaticSlots = 0, m_FailedDynSlots = 0;   // suppress retries of the same failed resize
     UINT m_CubesUnwantedFrames = 0;
 
-    // PER-PAGE resource state: only the pages holding a touched slot leave PIXEL_SHADER_RESOURCE, so a frame that
+    // PER-PAGE resource state: only the pages holding a touched slot leave ALL_SHADER_RESOURCE, so a frame that
     // bakes one cube does not resummarize the depth metadata of every page.
     UINT m_StaticPageCount = 0, m_DynPageCount = 0;   // the live arrays' pages (1 for the placeholders)
     D3D12_RESOURCE_STATES m_StaticPageState[kStaticPages] = {};   // PSR at rest

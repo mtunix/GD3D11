@@ -12,6 +12,7 @@
 #include "D3D12Texture.h"
 #include "D3D12VertexBuffer.h"
 #include "D3D12PipelineState.h"
+#include "D3D12Volumetric.h"
 #include "../Engine.h"
 #include "../GothicAPI.h"
 #include "../WorldObjects.h"
@@ -184,6 +185,11 @@ void D3D12GraphicsEngine::DrawQuadMarkRun( std::span<const TransparentItem> item
             }
             alphaFunc = wantAlphaFunc;
             m_CmdList->SetPipelineState( next );
+            if ( litClass ) {
+                // b8: the marks replace or cover pixels that hold the volumetric light; an additive one adds to them
+                const UINT volumetric = m_Volumetric && wantAlphaFunc != zMAT_ALPHA_FUNC_ADD ? m_Volumetric->FrameCbvSlot() : UINT_MAX;
+                m_CmdList->SetGraphicsRoot32BitConstant( 6, volumetric, 0 );
+            }
         }
 
         const UINT diffuseSlot = ResolveDiffuseSlot( mat );

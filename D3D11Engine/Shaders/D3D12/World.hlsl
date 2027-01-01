@@ -9,6 +9,7 @@
 #endif
 #define WORLD_FIELDS_WIND( F, S ) F( S, float4, QmWorldRow0 ) F( S, float4, QmWorldRow1 ) F( S, float4, QmWorldRow2 )   // QuadMarkCB
 #define WORLD_FIELDS_SCENEADD( F, S ) F( S, uint, AlphaRimFrame )   // PSAlphaRim: TransparencyFrameData CBV index + 1, 0 = none
+#define QuadMarkVolumetricIndex AlphaRimFrame   // PSQuadMark: VolumetricFrameData CBV, 0xFFFFFFFF = off or an additive mark
 #include "include/RootLayout_World.hlsli"
 WORLD_CBUFFER( SCENEADD, AlphaRimCB )
 WORLD_CBUFFER( VIEWPROJ, WorldCB )
@@ -485,11 +486,13 @@ float4 PSSnowField( VS_SNOW i ) : SV_TARGET
     return ShadeSnowField( i );
 }
 
+#include "include/VolumetricLight.hlsl"
+
 // Lit quad marks: the texture's alpha drives the blend, faded by the mark's vertex alpha like D3D11
 float4 PSQuadMark( VS_OUT_QUADMARK i ) : SV_TARGET
 {
     const float4 c = ShadeWorld( i.v, WorldQuadGrad( i.v ), true, false );   // blended: no feedback, no early depth
-    return float4( c.rgb, c.a * i.fade );
+    return float4( c.rgb + VolumetricLight( QuadMarkVolumetricIndex, i.v.clip.xyz, smp ), c.a * i.fade );
 }
 
 // =====================================================================================================
@@ -540,7 +543,8 @@ float4 PSAlphaRim( VS_OUT i ) : SV_TARGET
     float matched;
     const float4 veil = TransparencyVeil( AlphaRimFrame - 1u, i.clip.xy, i.clip.z, matched );
     const float3 fogged = TransparencyFogAndLight( AlphaRimFrame - 1u, i.clip.xy, i.wpos, c.rgb, smp );
-    return float4( fogged * ( 1.0 - veil.a ) + veil.rgb, a * matched );
+    const float3 air = TransparencyVolumetricLight( AlphaRimFrame - 1u, i.clip.xyz, smp );   // over the veil, as the composite
+    return float4( fogged * ( 1.0 - veil.a ) + veil.rgb + air, a * matched );
 }
 
 // Shares VS_IN + the world input layout with VSMain; NORMAL is simply not read. This ONE blob feeds both
@@ -572,8 +576,8 @@ float4 PSTransparent( VST_OUT i ) : SV_TARGET
 
     // The scene target is linear HDR on D3D12, so the sampled sRGB texel has to be linearized like every
     // other albedo read; the alpha rides through untouched for the blend.
-    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xy, i.wpos,
-        c.rgb, SrgbToLinear( c.rgb ), c.a ), c.a );
+    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xyz, i.wpos,
+        c.rgb, SrgbToLinear( c.rgb ), c.a, smpAoClamp ), c.a );
 }
 
 // --- Env-map overlay stage (ZenGin zRenderManager.cpp:671-712, D3D11: PS_EnvMap.hlsl) ----------------
@@ -616,7 +620,7 @@ float4 PSTransparentEnv( VSTE_OUT i ) : SV_TARGET
         const float3 ice = SrgbToLinear( difTex.Sample( smp, TexAniUv( i.uv, MatDiffuseIndex ) ).rgb );
         const float3 N = TReflBumpNormal( normalize( i.wnrm ), i.wpos, dot( ice, float3( 0.2126, 0.7152, 0.0722 ) ) * TREFL_BUMP );
         const float4 r = TransparentReflection( TransparencyFrameIndex, i.wpos, N, ice, i.clip.xy, EnvCubeIndex, smp, smpAoClamp );   // s1: linear clamp on this root sig
-        return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xy, i.wpos, r.rgb, r.rgb, r.a ), r.a );
+        return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xyz, i.wpos, r.rgb, r.rgb, r.a, smpAoClamp ), r.a );
     }
     if ( EnvCubeIndex == 0xFFFFFFFF ) discard;
 
@@ -642,8 +646,8 @@ float4 PSTransparentEnv( VSTE_OUT i ) : SV_TARGET
     // rgbGen IDENTITY: emitted unlit and unmodulated, only the alpha is driven. The scene target is linear
     // HDR here, so the sRGB cube texel is linearized like every other albedo read (same rule PSTransparent
     // follows above).
-    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xy, i.wpos,
-        env, SrgbToLinear( env ), alpha ), alpha );
+    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xyz, i.wpos,
+        env, SrgbToLinear( env ), alpha, smpAoClamp ), alpha );
 }
 
 // --- MT_WaterfallFoam (D3D11: PS_WaterfallFoam.hlsl) -------------------------------------------------
@@ -665,8 +669,8 @@ float4 PSTransparentFoam( VST_OUT i ) : SV_TARGET
         colour *= float4( colourRGB, colourRGB, colourRGB, 0.80 );
     }
     colour.rgb *= i.col.bgr;   // compiled light of an indoor world, white elsewhere (WorldConverter)
-    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xy, i.wpos,
-        colour.rgb, SrgbToLinear( colour.rgb ), colour.a ), colour.a );
+    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xyz, i.wpos,
+        colour.rgb, SrgbToLinear( colour.rgb ), colour.a, smpAoClamp ), colour.a );
 }
 
 // --- MT_Portal (D3D11: PS_PortalDiffuse.hlsl, VS_Ex.hlsl's vViewPosition) ----------------------------
@@ -721,6 +725,6 @@ float4 PSTransparentPortal( VSTP_OUT i ) : SV_TARGET
     Texture2D difTex = GD_HEAP( DiffuseSlot( MatDiffuseIndex ) );
     float4 color = difTex.Sample( smp, i.uv ) / darknessFactor;
 
-    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xy, i.wpos,
-        color.rgb, SrgbToLinear( color.rgb ), percentageFade ), percentageFade );
+    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xyz, i.wpos,
+        color.rgb, SrgbToLinear( color.rgb ), percentageFade, smpAoClamp ), percentageFade );
 }

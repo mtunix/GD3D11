@@ -624,6 +624,41 @@ struct VobLightInfo {
         cube. Gaining or losing a cube changes the radius by 3-7x, and snapping that in one frame reads as
         the light switching off, so the clamp is approached over ~0.3 s instead. 1 = unclamped. */
     float UnshadowedRangeScale = -1.0f;   // <0 = never evaluated, snap to the target on first sight
+    float GlowRangeScale = -1.0f;         // the same for the volumetric glow, of any light
+
+    /** Volumetric light and its fire calming (CalmFires): where the light's flame is drawn, its glow and its settled
+        colour. Gothic hangs a light up to 1.7 m beside its flame and lets its hue and brightness jump. */
+    static constexpr float kMaxFlameOffset = 500.0f;
+    /** Looks for the flame and eases the glow, once per frame. Main thread; does nothing while the feature is off. */
+    void UpdateFire();
+    /** Settles the colour, once per frame right after DoAnimation. Does nothing unless CalmFires. */
+    void CalmColor();
+    /** The position to light and cast shadows from: candles sit just above their flame while CalmFires. */
+    XMFLOAT3 GetLightPosition() const;
+    /** The colour to light with, 0..1 in gamma space: the engine's own unless CalmFires. */
+    float3 GetLightColor() const;
+    /** From GetLightPosition to the flame, in world axes. */
+    XMFLOAT3 GetGlowOffset() const;
+    /** Share 0..1 of the volumetric glow for a light of this range at this distance from the camera, 0 = none. */
+    float GetGlowStrength( float cameraDist, float range ) const;
+    /** 3 x 10 bits, cm + 512 (GPULight::GlowOffset). Never 0. */
+    static uint32_t PackGlowOffset( const XMFLOAT3& offset, bool lantern );
+
+    struct FireState {
+        XMFLOAT3 Flame = {};        // from the vob to the flame, in the vob's own axes: a torch in hand turns
+        float3 Hue;                 // settled colour / brightness, valid while Brightness >= 0
+        float Brightness = -1.0f;
+        float Share = 1.0f;         // of the glow
+        float GlowEase = 0.0f;      // 0..1, rises when the light appears
+        size_t UpdateFrame = 0, CalmFrame = 0, NextLookup = 0;   // GetFrameNumber()
+        uint8_t Lookups = 0;
+        bool HasFlame = false;
+        bool HasHolder = false;     // hangs on an object of its own, not on the level
+        bool InLantern = false;     // its own holder hides the flame from the light
+        bool IsCandle = false;
+        bool WasEnabled = false;
+    } Fire;
+
     /** True if this is an indoor-vob */
     bool IsIndoorVob;
 

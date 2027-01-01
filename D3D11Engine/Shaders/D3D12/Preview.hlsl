@@ -8,7 +8,7 @@
 #define PREVIEW_FIELDS_WORLD( F, S ) F( S, float4x4, World ) F( S, float2, TexAniOffset )   // + material texAniMap scroll
 #define PREVSKEL_FIELDS_WORLD PREVIEW_FIELDS_WORLD
 #define GHOST_FIELDS_WORLD PREVIEW_FIELDS_WORLD
-#define GHOST_FIELDS_GHOST( F, S ) F( S, float, GhostAlpha )
+#define GHOST_FIELDS_GHOST( F, S ) F( S, float, GhostAlpha ) F( S, uint, GhostVolumetricIndex )
 #if defined( PREVIEW_GHOST )
 #define PREVIEW_LAYOUT GHOST
 #define GD_INACTIVE_PREVIEW GD_PROBE
@@ -56,6 +56,7 @@ float4 PSMain( VS_OUT i ) : SV_TARGET
 // layout. Mirrors D3D11's PS_Transparency — unlit diffuse sample, alpha multiplied by a per-vob fade factor,
 // no alpha-clip (a fading ghost should smoothly disappear, not pop).
 #include "include/GhostCB.hlsl"
+#include "include/VolumetricLight.hlsl"
 
 // Verbatim copy of include/PBRLighting.hlsl's helper (that header pulls in the whole Forward+ lighting
 // stack, which this standalone shader has no root signature for). NOTE the `select` — a vector ternary is
@@ -71,7 +72,7 @@ float4 PSGhost( VS_OUT i ) : SV_TARGET
     // Linearize: this blends into m_SceneColor, which is a LINEAR HDR target on D3D12. D3D11's PS_Transparency
     // returns the raw texel because its HDR buffer is gamma-space (PS_PFX_HDR pow(...,2.2)s at the end), so a
     // verbatim port reads far too bright here — the same reason Decal/Fx/Particle/World/Vob all linearize.
-    return float4( SrgbToLinear( t.rgb ), t.a * GhostAlpha );
+    return float4( SrgbToLinear( t.rgb ) + VolumetricLight( GhostVolumetricIndex, i.clip.xyz, smp ), t.a * GhostAlpha );
 }
 
 // Skinned variant of VSMain, for an inventory item whose visual is a skeletal model

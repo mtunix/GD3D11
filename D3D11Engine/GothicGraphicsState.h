@@ -747,6 +747,15 @@ struct GothicRendererSettings {
         WATER_SSR_ULTRA    = 4,
     };
 
+    /** Light of the sun, moon, torches and spells in the air. The level sets the grid (D3D12/Vulkan) or the steps (D3D11). */
+    enum E_VolumetricLight {
+        VOLUMETRIC_LIGHT_OFF    = 0,
+        VOLUMETRIC_LIGHT_LOW    = 1,
+        VOLUMETRIC_LIGHT_MEDIUM = 2,
+        VOLUMETRIC_LIGHT_HIGH   = 3,
+        VOLUMETRIC_LIGHT_ULTRA  = 4,
+    };
+
     /** D3D12 inline ray-traced water reflections; replaces the SSR geometry march when not OFF. */
     enum E_WaterRayTracing {
         WATER_RT_OFF    = 0,
@@ -865,6 +874,10 @@ struct GothicRendererSettings {
         FogZoneSpeed = 1.0f;
         FogZoneDistance = 40000.0f;
         FogZoneAbsorption = 0.25f;
+        VolumetricLight = VOLUMETRIC_LIGHT_OFF;
+        VolumetricSunStrength = 1.0f;
+        VolumetricLightsStrength = 1.0f;
+        CalmFireLight = true;
         LowCloudDayColor = SwitchG1G2( XMFLOAT3( 0.90f, 0.80f, 0.65f ), XMFLOAT3( 1.05f, 1.15f, 1.15f ) );
         DynamicWeather = true;
         TimeOfDayColor = 1.0f;
@@ -1395,6 +1408,10 @@ struct GothicRendererSettings {
     float FogZoneSpeed;         // drift and churn of the mist clumps
     float FogZoneDistance;      // world units: how far away a zone is still drawn
     float FogZoneAbsorption;    // share of the light the mist swallows instead of scattering back (1 - albedo)
+    E_VolumetricLight VolumetricLight;
+    float VolumetricSunStrength;      // shafts of the sun and the moon, 1 = tuned look
+    float VolumetricLightsStrength;   // glow around torches, lamps, fires and spells, 1 = tuned look
+    bool CalmFireLight;         // less colour flicker, lights sit on their flame (CalmFires)
     XMFLOAT3 LowCloudDayColor;  // per world, not persisted (SetupXWorldSpecificValues)
     bool DynamicWeather;        // each day gets clear, cloudy or overcast weather (needs AtmosphericScattering)
     float WeatherVariety;       // 0..1: how far the daily weather can range
@@ -1982,6 +1999,15 @@ struct GothicRendererSettings {
     bool GetIsTAAEnabled() const {
         return AntiAliasingMode == E_AntiAliasingMode::AA_TAA
             || AntiAliasingMode == E_AntiAliasingMode::AA_FSR;
+    }
+
+    /** The glow shows where a light really sits and every jump of its colour, so the calming comes with it. */
+    bool CalmFires() const { return CalmFireLight && VolumetricLevel() != VOLUMETRIC_LIGHT_OFF; }
+
+    /** The level to render with: integrated GPUs on D3D12/Vulkan stay at LOW, feature level 10 has none. */
+    E_VolumetricLight VolumetricLevel() const {
+        if ( FeatureLevel10Compatibility ) return VOLUMETRIC_LIGHT_OFF;
+        return DebugSettings.FeatureSet.IntegratedGpuTuning && VolumetricLight > VOLUMETRIC_LIGHT_LOW ? VOLUMETRIC_LIGHT_LOW : VolumetricLight;
     }
 
     // Specular scale (0/1) for a point light's Color.w, per SpecularHighlightsFlags. Static lights are Gothic's

@@ -31,8 +31,8 @@ struct GPULight {
     int    FarFieldFade;    // 80  1 = in the static-light bake: fades out where the far field fades in
     int    BakedLight;      // 84  1 = static level light (not a PFX light): already in the baked lighting, so
                             //     screen-space GI does not bounce it (PBRLighting.hlsl GiBounceWeight)
-    int    _ffPad1;         // 88
-    int    _ffPad2;         // 92
+    int    GlowOffset;      // 88  light -> flame for the volumetric glow: 3 x 10 bits, cm + 512, bit 30 = lantern (PackGlowOffset); 0 = none
+    float  GlowStrength;    // 92  volumetric glow 0..1, 0 = none (Volumetric.hlsl)
 };
 
 // ShadowCubeIndex encoding, HI-LO with 0 meaning invalid in each half:

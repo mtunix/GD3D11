@@ -9,12 +9,13 @@
 #define GHOSTCB_REGISTER b2
 #endif
 
-// One float, like the one root constant both root signatures give it (no padding to 16 bytes: on Vulkan this block
+// GhostVolumetricIndex: CBV of VolumetricFrameData (VolumetricLight.hlsl), 0xFFFFFFFF = off.
+// Two dwords, like the root constants both root signatures give it (no padding to 16 bytes: on Vulkan this block
 // is pushed, and a padded member would reach past the push range). A layout header may declare it (GHOSTCB_DECL).
 #ifdef GHOSTCB_DECL
 GHOSTCB_DECL
 #else
-cbuffer GhostCB : register(GHOSTCB_REGISTER) { float GhostAlpha; };
+cbuffer GhostCB : register(GHOSTCB_REGISTER) { float GhostAlpha; uint GhostVolumetricIndex; };
 #endif
 
 #endif // D3D12_GHOSTCB_HLSL

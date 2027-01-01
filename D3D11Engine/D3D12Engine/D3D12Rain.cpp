@@ -7,6 +7,7 @@
 #include "../pch.h"
 #include "D3D12GraphicsEngine.h"
 #include "D3D12SnowTracks.h"
+#include "D3D12Volumetric.h"
 #include "../SnowTracks.h"
 #include "../Engine.h"
 #include "../GothicAPI.h"
@@ -317,7 +318,8 @@ void D3D12GraphicsEngine::DrawRainParticles() {
         state.RendererSettings.RainHeightRange, rainDir.x, rainDir.y, rainDir.z,
         scale.x, scale.y
     };
-    struct RainTexCB { UINT TexArrayIndex; UINT IsSnow; } texCb = { texArraySlot, isSnow ? 1u : 0u };
+    struct RainTexCB { UINT TexArrayIndex; UINT IsSnow; UINT VolumetricIndex; } texCb = { texArraySlot, isSnow ? 1u : 0u,
+        m_Volumetric ? m_Volumetric->FrameCbvSlot() : UINT_MAX };
 
     D3D12_VIEWPORT vp = { 0.0f, 0.0f, static_cast<float>(m_Resolution.x), static_cast<float>(m_Resolution.y), 0.0f, 1.0f };
     D3D12_RECT     sc = { 0, 0, m_Resolution.x, m_Resolution.y };
@@ -341,7 +343,7 @@ void D3D12GraphicsEngine::DrawRainParticles() {
     m_CmdList->SetGraphicsRootConstantBufferView( 1, cbGpu + kRainInfoCbOffset );
     m_CmdList->SetGraphicsRootShaderResourceView( 2, m_RainBufferDynamic->GetGPUVirtualAddress() );
     m_CmdList->SetGraphicsRootShaderResourceView( 3, m_RainBufferStatic->GetGPUVirtualAddress() );
-    m_CmdList->SetGraphicsRoot32BitConstants( 4, 2, &texCb, 0 );
+    m_CmdList->SetGraphicsRoot32BitConstants( 4, 3, &texCb, 0 );
     m_CmdList->SetGraphicsRootConstantBufferView( 5, cbGpu + kRainShadowCbOffset );
     m_CmdList->SetGraphicsRootConstantBufferView( 6, cbGpu + kRainInfoCbOffset );   // b4: the PS's view of RainInfoCB
 

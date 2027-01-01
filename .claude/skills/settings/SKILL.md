@@ -97,6 +97,8 @@ applied at the next frame start (directly inside a frame callback), then go thro
   recomputed by `ApplyDeviceCapabilities( caps )` at device init, on the reset button, and whenever the
   combo changes. Renderer code reads the plain bool, never the override — except
   `WantsDriverExtensions()`, which has to answer before the device exists.
+- **A cap for weak devices belongs at the use site**, not in the stored value: renderer code reads
+  `VolumetricLevel()` (integrated GPUs on D3D12/Vulkan stay at LOW), never `VolumetricLight`.
 - **Device- or vendor-specific defaults that must reach existing inis are migrations**, not one-off flags.
   `[General] SettingsVersion` records the last step run; append a numbered step to `kSettingsMigrations` in
   `GothicGraphicsState.cpp` (never renumber). `MigrateSettings()` runs pending steps at the end of device init
@@ -143,7 +145,7 @@ DistanceRow( ... );   // edits meters, stores Gothic units (x100)
 ### Advanced — `RenderAdvancedColumn1..4` in [ImGuiShim.cpp](../../../D3D11Engine/ImGuiShim.cpp)
 
 Four `ImGui::Begin` columns laid out across the screen by `RenderAdvancedSettingsWindow`
-(Col1 Sky/GodRays/DoF, Col2 "General" with the tabs TAA Debug / Shadows / Culling / Featureset, Col3 frame
+(Col1 Sky/GodRays/Volumetric Light/DoF, Col2 "General" with the tabs TAA Debug / Shadows / Culling / Featureset, Col3 frame
 statistics, Col4 the rest). Opt-in renderer features and debug views go in a Col2 tab. Raw `ImGui::Checkbox / SliderFloat / DragFloat` straight onto
 `settings.<Member>`, `ImGui::SetItemTooltip` right after the widget, `ImGui::SeparatorText` for
 groups, `BeginDisabled( !master )` for dependents. Reload shaders inline here.

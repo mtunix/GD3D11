@@ -49,7 +49,7 @@
 #define PREVSKEL_SLOT_WORLD    PREVIEW_SLOT_WORLD
 #define PREVSKEL_SLOTS( X ) X( PREVSKEL, WORLD )
 #define GHOST_SLOT_WORLD       PREVIEW_SLOT_WORLD
-#define GHOST_SLOT_GHOST       (     2,  1, 18, PS )    // b2 GhostCB (include/GhostCB.hlsl): the fade alpha
+#define GHOST_SLOT_GHOST       (     2,  2, 18, PS )    // b2 GhostCB (include/GhostCB.hlsl): the fade alpha, volumetric light CBV
 #define GHOST_SLOTS( X ) X( GHOST, WORLD ) X( GHOST, GHOST )
 
 #ifdef __cplusplus

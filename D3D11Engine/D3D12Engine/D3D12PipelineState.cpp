@@ -890,12 +890,13 @@ bool D3D12PipelineState::CreateGhost() {
     rs.AddConstants( 0, 16, D3D12_SHADER_VISIBILITY_VERTEX );  // 0: b0 ViewProj
     // 1: b1 World (per-instance, single draw — no instance buffer needed) + texAniMap offset
     rs.AddPerDrawConstants( GdLayout_Ghost::WORLD, D3D12_SHADER_VISIBILITY_VERTEX );
-    rs.AddPerDrawConstants( GdLayout_Ghost::GHOST, D3D12_SHADER_VISIBILITY_PIXEL );    // 2: b2 GhostAlpha
+    rs.AddPerDrawConstants( GdLayout_Ghost::GHOST, D3D12_SHADER_VISIBILITY_PIXEL );    // 2: b2 GhostCB
     rs.AddTable( D3D12RootLayout::SRVRange( 0 ), D3D12_SHADER_VISIBILITY_PIXEL );  // 3: t0 diffuse
     // s0 diffuse: matches Preview's sampler (16x anisotropic wrap).
     rs.AddMaterialSampler();
 
-    if ( !rs.Build( device, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT ) )
+    if ( !rs.Build( device, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
+                          | D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED ) )   // the volumetric light grid
         return false;
     Ghost.RootSig = rs.RootSig();
 
@@ -969,7 +970,7 @@ bool D3D12PipelineState::CreateGhostSkeletal() {
     // Same skeletal ring + instance row as Skeletal.RootSig's t3/b10 — see there.
     rs.AddSRV( 3, D3D12_SHADER_VISIBILITY_VERTEX );                // 1: t3 SkelData
     rs.AddPerDrawConstants( GdLayout_GhostSkeletal::DRAW, D3D12_SHADER_VISIBILITY_VERTEX );     // 2: b10 SkelDrawCB { SkelInstanceRow, SkelVertexBase, SkelDrawKey }
-    // 3: b7 GhostAlpha (Skeletal.hlsl's b0..b6 are all spoken for)
+    // 3: b7 GhostCB (Skeletal.hlsl's b0..b6 are all spoken for)
     rs.AddPerDrawConstants( GdLayout_GhostSkeletal::GHOST, D3D12_SHADER_VISIBILITY_PIXEL );
     // 4: b6 MaterialCB { normal, ORM, DIFFUSE } — the same bindless material block Skeletal.RootSig uses, so
     // PSGhost shares SampleSkelDiffuse with the lit/prepass/shadow entry points and no skeletal pass needs a
@@ -3240,7 +3241,7 @@ bool D3D12PipelineState::CreateRainDraw() {
     // t0 is rewritten by AdvanceRain's compute pass in this list, so volatile; t1 is the immutable seed buffer.
     rs.AddSRV( 0, D3D12_SHADER_VISIBILITY_VERTEX );   // 2: t0 DynamicData
     rs.AddSRV( 1, D3D12_SHADER_VISIBILITY_VERTEX, 0, D3D12RootLayout::RootDataStatic );   // 3: t1 StaticData
-    rs.AddConstants( 2, 2, D3D12_SHADER_VISIBILITY_PIXEL );     // 4: b2 RainTexCB
+    rs.AddConstants( 2, 3, D3D12_SHADER_VISIBILITY_PIXEL );     // 4: b2 RainTexCB
     rs.AddCBV( 3, D3D12_SHADER_VISIBILITY_VERTEX, 0, D3D12RootLayout::RootDataStatic );   // 5: b3 RainShadowCB (IsWet)
     rs.AddCBV( 4, D3D12_SHADER_VISIBILITY_PIXEL, 0, D3D12RootLayout::RootDataStatic );    // 6: b4 RainInfoPsCB (b1's data)
 
@@ -4831,6 +4832,97 @@ bool D3D12PipelineState::CreateFogZones() {
     return true;
 }
 
+bool D3D12PipelineState::CreateVolumetric() {
+    // Non-fatal: D3D12Volumetric::Wanted() asks for every PSO below.
+    Rhi::Device* device = m_Device;
+    if ( !device ) return false;
+
+    if ( SampleCount == 1 ) {   // the MSAA set only composites
+        // b0 pass constants, b2 FogZoneCB, b3 ShadowCB, t0 frame lights, t1 light grid, s0 noise, s1 grid, s2 shadow maps
+        D3D12RootLayout& gridRs = Layout( "VolumetricGrid" );
+        gridRs.AddCBV( 0, D3D12_SHADER_VISIBILITY_ALL, 0, D3D12RootLayout::RootDataStatic );
+        gridRs.AddCBV( 2, D3D12_SHADER_VISIBILITY_ALL, 0, D3D12RootLayout::RootDataStatic );
+        gridRs.AddCBV( 3, D3D12_SHADER_VISIBILITY_ALL );
+        gridRs.AddSRV( 0, D3D12_SHADER_VISIBILITY_ALL );
+        gridRs.AddSRV( 1, D3D12_SHADER_VISIBILITY_ALL );
+        gridRs.AddStaticSampler( D3D12RootLayout::SamplerLinear( 0, D3D12_SHADER_VISIBILITY_ALL, D3D12_TEXTURE_ADDRESS_MODE_WRAP ) );
+        gridRs.AddStaticSampler( D3D12RootLayout::SamplerLinear( 1, D3D12_SHADER_VISIBILITY_ALL, D3D12_TEXTURE_ADDRESS_MODE_CLAMP ) );
+        gridRs.AddStaticSampler( D3D12RootLayout::SamplerComparison( 2, D3D12_SHADER_VISIBILITY_ALL ) );
+        if ( !gridRs.Build( device, D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED ) ) return false;
+        Volumetric.GridRootSig = gridRs.RootSig();
+
+        if ( !m_Shaders->CompileFromFile( "Volumetric.hlsl", "CSSunVisibility", Shadermodel_CS, Volumetric.SunCsBlob.ReleaseAndGetAddressOf() )
+            || !m_Shaders->CompileFromFile( "Volumetric.hlsl", "CSLocalLights", Shadermodel_CS, Volumetric.LocalCsBlob.ReleaseAndGetAddressOf() )
+            || !m_Shaders->CompileFromFile( "Volumetric.hlsl", "CSIntegrate", Shadermodel_CS, Volumetric.IntegrateCsBlob.ReleaseAndGetAddressOf() ) )
+            return false;
+        gridRs.ValidateShaders( {
+            { Volumetric.SunCsBlob.Get(),       "Volumetric.hlsl:CSSunVisibility", D3D12_SHADER_VISIBILITY_ALL },
+            { Volumetric.LocalCsBlob.Get(),     "Volumetric.hlsl:CSLocalLights",   D3D12_SHADER_VISIBILITY_ALL },
+            { Volumetric.IntegrateCsBlob.Get(), "Volumetric.hlsl:CSIntegrate",     D3D12_SHADER_VISIBILITY_ALL },
+        } );
+
+        auto makeCompute = [&]( ID3DBlob* cs, Microsoft::WRL::ComPtr<Rhi::PipelineState>& out ) {
+            Rhi::ComputePipelineStateDesc desc = {};
+            desc.pRootSignature = Volumetric.GridRootSig.Get();
+            desc.CS = { cs->GetBufferPointer(), cs->GetBufferSize() };
+            return SUCCEEDED( device->CreateComputePipelineState( &desc, out.ReleaseAndGetAddressOf() ) );
+        };
+        if ( !makeCompute( Volumetric.SunCsBlob.Get(), Volumetric.SunPSO )
+            || !makeCompute( Volumetric.LocalCsBlob.Get(), Volumetric.LocalPSO )
+            || !makeCompute( Volumetric.IntegrateCsBlob.Get(), Volumetric.IntegratePSO ) ) {
+            Logging::Wrn( "D3D12: CreateComputePipelineState failed (volumetric light)." );
+            return false;
+        }
+    }
+
+    // b0 4 bindless indices, s1 grid
+    D3D12RootLayout& compositeRs = Layout( "VolumetricComposite" );
+    compositeRs.AddConstants( 0, 4, D3D12_SHADER_VISIBILITY_PIXEL );
+    compositeRs.AddStaticSampler( D3D12RootLayout::SamplerLinear( 1, D3D12_SHADER_VISIBILITY_PIXEL, D3D12_TEXTURE_ADDRESS_MODE_CLAMP ) );
+    if ( !compositeRs.Build( device, D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED ) ) return false;
+    Volumetric.CompositeRootSig = compositeRs.RootSig();
+
+    if ( !m_Shaders->CompileFromFile( "Volumetric.hlsl", "VSMain", Shadermodel_VS, Volumetric.CompositeVsBlob.ReleaseAndGetAddressOf() )
+        || !m_Shaders->CompileFromFile( "Volumetric.hlsl", "PSComposite", Shadermodel_PS, Volumetric.CompositePsBlob.ReleaseAndGetAddressOf() ) )
+        return false;
+    compositeRs.ValidateShaders( {
+        { Volumetric.CompositeVsBlob.Get(), "Volumetric.hlsl:VSMain",      D3D12_SHADER_VISIBILITY_VERTEX },
+        { Volumetric.CompositePsBlob.Get(), "Volumetric.hlsl:PSComposite", D3D12_SHADER_VISIBILITY_PIXEL  },
+    } );
+
+    // Fullscreen triangle, added onto the HDR scene, alpha channel untouched.
+    Rhi::GraphicsPipelineStateDesc pso = {};
+    pso.pRootSignature = Volumetric.CompositeRootSig.Get();
+    pso.VS = { Volumetric.CompositeVsBlob->GetBufferPointer(), Volumetric.CompositeVsBlob->GetBufferSize() };
+    pso.PS = { Volumetric.CompositePsBlob->GetBufferPointer(), Volumetric.CompositePsBlob->GetBufferSize() };
+    pso.InputLayout = { nullptr, 0 };
+    pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pso.NumRenderTargets = 1;
+    pso.RTVFormats[0] = kSceneColorFormat;
+    pso.DSVFormat = DXGI_FORMAT_UNKNOWN;
+    pso.SampleDesc.Count = 1;
+    pso.SampleMask = UINT_MAX;
+    pso.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    pso.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    pso.RasterizerState.DepthClipEnable = TRUE;
+    pso.DepthStencilState.DepthEnable = FALSE;
+    pso.DepthStencilState.StencilEnable = FALSE;
+    auto& rt = pso.BlendState.RenderTarget[0];
+    rt.BlendEnable = TRUE;
+    rt.SrcBlend = D3D12_BLEND_ONE;
+    rt.DestBlend = D3D12_BLEND_ONE;
+    rt.BlendOp = D3D12_BLEND_OP_ADD;
+    rt.SrcBlendAlpha = D3D12_BLEND_ZERO;
+    rt.DestBlendAlpha = D3D12_BLEND_ONE;
+    rt.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+    rt.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED | D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE_BLUE;
+    if ( FAILED( device->CreateGraphicsPipelineState( &pso, Volumetric.CompositePSO.ReleaseAndGetAddressOf() ) ) ) {
+        Logging::Wrn( "D3D12: CreateGraphicsPipelineState failed (volumetric light composite)." );
+        return false;
+    }
+    return true;
+}
+
 bool D3D12PipelineState::CreateCull() {
     // GPU-driven VOB culling (Shaders/D3D12/HiZ.hlsl + Shaders/D3D12/VobCull.hlsl). Non-fatal on failure:
     // BuildHiZ()/CullVobsGPU() guard on every PSO below and the engine falls back to the CPU frustum cull
@@ -5219,6 +5311,7 @@ bool D3D12PipelineState::CreateMsaaSet() {
     // Fog of edge pixels; optional, the plain composites stay the fallback
     if ( !CreateFog() ) Fog.CompositePSO.Reset(), Fog.UpsamplePSO.Reset();
     if ( !CreateFogZones() ) ZoneFog.CompositePSO.Reset();
+    if ( !CreateVolumetric() ) Volumetric.CompositePSO.Reset();
     return true;
 }
 
@@ -5308,6 +5401,7 @@ bool D3D12PipelineState::ReloadAll( bool hdrEncodeActive, bool sceneEnabled, std
         optional( "Fog", &D3D12PipelineState::CreateFog );
         optional( "LowClouds", &D3D12PipelineState::CreateLowClouds );
         optional( "FogZones", &D3D12PipelineState::CreateFogZones );
+        optional( "Volumetric", &D3D12PipelineState::CreateVolumetric );
         optional( "AdvanceRain", &D3D12PipelineState::CreateAdvanceRain );
         optional( "RainDraw", &D3D12PipelineState::CreateRainDraw );
         optional( "Lines", &D3D12PipelineState::CreateLines );

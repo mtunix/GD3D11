@@ -54,7 +54,7 @@ TARGET_ALIASES = {"Shadermodel_VS": "vs_6_6", "Shadermodel_PS": "ps_6_6", "Shade
 
 # --msaa: D3D12PipelineState::CreateMsaaSet's shaders (D3D12ShaderBackend::AddMsaaVariants keeps the same lists).
 MSAA_FILES = {"World.hlsl", "DepthPrepass.hlsl", "Vob.hlsl", "Skeletal.hlsl", "Vegetation.hlsl", "Sky.hlsl",
-              "HeightFog.hlsl", "FogZones.hlsl", "Water.hlsl", "MsaaResolve.hlsl"}
+              "HeightFog.hlsl", "FogZones.hlsl", "Volumetric.hlsl", "Water.hlsl", "MsaaResolve.hlsl"}
 MSAA_VIS_FILES = {"VisClassify.hlsl", "VisResolve.hlsl", "VisResolveVob.hlsl", "VisResolveSkel.hlsl"}   # with VisBufferResolve
 MSAA_SKIP = "GBuf|Rim|Transparent|Snow|Ghost|Blend|PSVisible"
 

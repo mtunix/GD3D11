@@ -788,7 +788,7 @@ namespace PointShadowBatch {
         }
 
         cube.Size = static_cast<float>( pass.Target->GetSizeX() );
-        cube.Position = pass.Light->Vob->GetPositionWorld();
+        cube.Position = pass.Light->GetLightPosition();
         cube.Clear = pass.ClearDepth;
         cube.FirstExcluded = static_cast<uint32_t>( s_Excluded.size() );
         PointShadowCasters::CollectExcludedVobs( pass.Light, s_Excluded );

@@ -95,7 +95,8 @@ variable before the second call.
 - **Use a frame callback for anything that changes every frame** (fades, weather blends). Keep it short: no I/O, no
   waiting, no locks shared with other threads. It runs every frame, in menus too.
 - **Don't change settings that reload shaders every frame:** presets, `EnableShadows`, `ShadowMapSize`,
-  `NumShadowCascades`, `AoMode`, `AllowNormalmaps`, `textureMaxSize`, `WaterSSRQuality`, `WindQuality` and others.
+  `NumShadowCascades`, `AoMode`, `AllowNormalmaps`, `textureMaxSize`, `WaterSSRQuality`, `WindQuality`,
+  `VolumetricLight` and others.
   Each change rebuilds shaders or textures. Writing a key with the value it already has costs nothing, but
   `GDX_Settings_ApplyPreset` always re-applies and reloads, even with the preset that is already active.
 - **Unregister before unloading your module.** `GDX_Settings_UnregisterFrameCallback` waits for a call that is

@@ -9,6 +9,8 @@
 #include "Engine.h"
 #include "BaseGraphicsEngine.h"
 #include "zCVob.h"
+#include "zCVobLight.h"
+#include "zCVisual.h"
 #include "zCMaterial.h"
 #include "zCProgMeshProto.h"
 #include "oCVisFX.h"
@@ -273,4 +275,226 @@ XRESULT MeshInfo::Create( ExVertexStruct* vertices, unsigned int numVertices, VE
     Engine::GAPI->GetRendererState().RendererInfo.VOBVerticesDataSize += numIndices * sizeof( VERTEX_INDEX );
 
     return XR_SUCCESS;
+}
+
+namespace {
+    /** A flame sprite or a fire effect. zCVisual::GetVisualType would allocate for every vob. */
+    bool IsFlameVisual( zCVisual* visual, bool decalOnly = false ) {
+        for ( int i = 0; visual; ++i ) {
+            const char* ext = visual->GetFileExtension( i );
+            if ( !*ext ) break;
+            if ( strcmp( ext, ".TGA" ) == 0 || ( !decalOnly && strcmp( ext, ".PFX" ) == 0 ) ) return true;
+        }
+        return false;
+    }
+
+    /** Nearest flame to pos among the given node and its siblings, maxDepth levels deep. */
+    void FindFlame( const zCTree<zCVob>* first, const XMFLOAT3& pos, int maxDepth, float& best, XMFLOAT3& out ) {
+        for ( const zCTree<zCVob>* node = first; node; node = node->Next ) {
+            if ( zCVob* vob = node->Data ) {
+                const XMFLOAT3 p = vob->GetPositionWorld();
+                const float dist = XMVectorGetX( XMVector3Length( XMLoadFloat3( &p ) - XMLoadFloat3( &pos ) ) );
+                if ( dist < best && IsFlameVisual( vob->GetVisual() ) ) { best = dist; out = p; }
+            }
+            if ( maxDepth > 0 && node->FirstChild ) FindFlame( node->FirstChild, pos, maxDepth - 1, best, out );
+        }
+    }
+
+    /** A part of the level, or the top of the vob tree. */
+    bool IsLevelNode( const zCTree<zCVob>* node ) {
+        if ( !node->Data ) return true;
+        zCVisual* visual = node->Data->GetVisual();
+        return visual && strstr( visual->GetObjectName(), "_PART_" );
+    }
+
+    /** Where flames hang in the level, up to one object deep. Gathered at most once per frame, holds no vobs. */
+    const std::vector<XMFLOAT3>& LevelFlames( size_t frame ) {
+        static std::vector<XMFLOAT3> s_flames;
+        static size_t s_frame = SIZE_MAX;
+        if ( s_frame == frame ) return s_flames;
+        ZoneScopedN( "LevelFlames" );
+        s_frame = frame;
+        s_flames.clear();
+        const auto add = []( const std::vector<TrackedVobRef>& vobs ) {
+            for ( const TrackedVobRef& ref : vobs ) {
+                zCVob* vob = ref.Get();
+                const zCTree<zCVob>* node = vob ? vob->GetVobTreeNode() : nullptr;
+                const zCTree<zCVob>* parent = node ? node->Parent : nullptr;
+                if ( parent && ( IsLevelNode( parent ) || ( parent->Parent && IsLevelNode( parent->Parent ) ) ) )
+                    s_flames.push_back( vob->GetPositionWorld() );
+            }
+        };
+        add( Engine::GAPI->GetParticleEffectVobs() );
+        add( Engine::GAPI->GetDecalVobs() );
+        return s_flames;
+    }
+
+    constexpr uint8_t kFlameLookups = 5;         // a flame can appear after its light
+    constexpr uint8_t kRelitLookups = 2;         // ... or when the light is switched on again
+    constexpr size_t kFlameRetryFrames = 30;     // doubles with every miss
+    constexpr int kLevelLookupsPerFrame = 32;    // lights that search LevelFlames
+    constexpr float kAboveFlame = 12.0f;         // so the candle does not shadow the room
+    constexpr float kCrystalBelowTop = 25.0f;
+    constexpr float kCrystalShare = 0.45f;       // of a fire's glow
+    constexpr float kSpellGlowRange = 600.0f;    // spells that reach further glow weaker, or they veil the whole view
+    constexpr float kGlowEaseSeconds = 0.4f;
+    constexpr float kGlowFadeShare = 0.3f;       // of VisualFXDrawRadius
+    constexpr float kHueEaseSeconds = 2.0f;
+    constexpr float kFlickerShare = 0.35f;
+    constexpr float kCandleShare = 0.5f;         // Gothic gives a candle the light of an oil lamp
+
+    float FireFrameTime() { return std::clamp( Engine::GAPI->GetFrameTimeSec(), 0.0f, 0.1f ); }
+
+    /** The offset in world axes. ZenGin's matrices hold the axes in their columns. */
+    XMFLOAT3 ToWorldAxes( const XMFLOAT4X4& m, const XMFLOAT3& v ) {
+        return XMFLOAT3( m.m[0][0] * v.x + m.m[0][1] * v.y + m.m[0][2] * v.z,
+            m.m[1][0] * v.x + m.m[1][1] * v.y + m.m[1][2] * v.z,
+            m.m[2][0] * v.x + m.m[2][1] * v.y + m.m[2][2] * v.z );
+    }
+
+    /** Inverse of ToWorldAxes, also for a scaled matrix. */
+    XMFLOAT3 ToLocalAxes( const XMFLOAT4X4& m, const XMFLOAT3& v ) {
+        const auto axis = [&]( int c ) {
+            const float lengthSq = m.m[0][c] * m.m[0][c] + m.m[1][c] * m.m[1][c] + m.m[2][c] * m.m[2][c];
+            return ( m.m[0][c] * v.x + m.m[1][c] * v.y + m.m[2][c] * v.z ) / std::max( lengthSq, 1e-6f );
+        };
+        return XMFLOAT3( axis( 0 ), axis( 1 ), axis( 2 ) );
+    }
+
+    /** One search for the flame a light belongs to. Returns false when it has to wait for a later frame. */
+    bool LookUpFlame( VobLightInfo& light, size_t frame ) {
+        VobLightInfo::FireState& fire = light.Fire;
+        const zCTree<zCVob>* node = light.Vob->GetVobTreeNode();
+        if ( !node || !node->Parent ) return true;
+        const XMFLOAT3 pos = light.Vob->GetPositionWorld();
+        zCVob* holder = node->Parent->Data;
+        zCVisual* visual = holder ? holder->GetVisual() : nullptr;
+        const std::string_view name = visual ? visual->GetObjectName() : "";
+        const bool isLamp = name.find( "LAMP" ) != std::string_view::npos;
+        const bool levelMesh = name.empty() || name.find( "_PART_" ) != std::string_view::npos;
+        fire.HasHolder = !levelMesh;
+        // Only the small lights: the ones reaching further light the room, not the candle. Decided once, ranges are animated.
+        if ( fire.Lookups == 0 ) fire.IsCandle = name.find( "CANDLE" ) != std::string_view::npos && light.Vob->GetLightRange() <= 400.0f;
+
+        XMFLOAT3 flame = pos;
+        const bool isStatic = light.Vob->IsStatic();
+        if ( IsFlameVisual( visual, isStatic ) ) {
+            flame = holder->GetPositionWorld();   // street lamps: the light hangs on the flame sprite itself
+            fire.InLantern = IsFlameVisual( visual, true );
+        } else if ( !levelMesh || !isStatic ) {
+            const float limit = levelMesh ? 130.0f : 250.0f;
+            float best = limit;
+            if ( IsLevelNode( node->Parent ) ) {
+                static size_t s_frame = 0;
+                static int s_left = 0;
+                if ( s_frame != frame ) { s_frame = frame; s_left = kLevelLookupsPerFrame; }
+                if ( s_left-- <= 0 ) return false;
+                for ( const XMFLOAT3& p : LevelFlames( frame ) ) {
+                    const float dist = XMVectorGetX( XMVector3Length( XMLoadFloat3( &p ) - XMLoadFloat3( &pos ) ) );
+                    if ( dist < best ) { best = dist; flame = p; }
+                }
+            } else {
+                FindFlame( node->Parent->FirstChild, pos, levelMesh ? 1 : 0, best, flame );
+            }
+            if ( best >= limit ) {
+                const bool isCrystal = name.find( "CRYSTAL" ) != std::string_view::npos;
+                if ( !isLamp && !isCrystal ) return true;
+                const zTBBox3D& box = holder->GetBBox();   // oil lamps and crystals have no flame
+                flame = XMFLOAT3( ( box.Min.x + box.Max.x ) * 0.5f, ( box.Min.y + box.Max.y ) * 0.5f, ( box.Min.z + box.Max.z ) * 0.5f );
+                if ( isCrystal ) flame.y = std::max( flame.y, box.Max.y - kCrystalBelowTop );   // it sits on a post
+                fire.InLantern = isCrystal;
+                fire.Share = isCrystal ? kCrystalShare : 1.0f;
+            }
+        } else {
+            return true;
+        }
+        const XMFLOAT3 offset( flame.x - pos.x, flame.y - pos.y, flame.z - pos.z );
+        if ( XMVectorGetX( XMVector3Length( XMLoadFloat3( &offset ) ) ) >= VobLightInfo::kMaxFlameOffset ) return true;
+        fire.Flame = ToLocalAxes( *light.Vob->GetWorldMatrixPtr(), offset );
+        fire.HasFlame = true;
+        return true;
+    }
+}
+
+void VobLightInfo::UpdateFire() {
+    if ( !Vob || Engine::GAPI->GetRendererState().RendererSettings.VolumetricLevel() == GothicRendererSettings::VOLUMETRIC_LIGHT_OFF ) return;
+    const size_t frame = Engine::GAPI->GetFrameNumber();
+    if ( Fire.UpdateFrame == frame ) return;
+    Fire.UpdateFrame = frame;
+
+    const bool enabled = Vob->IsEnabled();
+    if ( enabled && !Fire.HasFlame && !IsPFXVobLight ) {
+        // Lit again: its flame may be back as well
+        if ( !Fire.WasEnabled && Fire.Lookups >= kFlameLookups ) { Fire.Lookups = kFlameLookups - kRelitLookups; Fire.NextLookup = 0; }
+        // Retries meet in the same frames, so one LevelFlames serves many lights
+        if ( Fire.Lookups < kFlameLookups && frame >= Fire.NextLookup && LookUpFlame( *this, frame ) )
+            Fire.NextLookup = ( frame / kFlameRetryFrames + ( size_t( 1 ) << Fire.Lookups++ ) ) * kFlameRetryFrames;
+    }
+    Fire.WasEnabled = enabled;
+
+    // A light that hangs free in the level without a flame near it only brightens the room
+    const bool glows = enabled && ( IsPFXVobLight || Fire.HasFlame || Fire.HasHolder );
+    const float time = FireFrameTime();   // 0 = the game is paused: nothing to ease, but a switched setting has to show
+    Fire.GlowEase = std::clamp( Fire.GlowEase + ( glows ? 1.0f : -1.0f ) * ( time > 0.0f ? time / kGlowEaseSeconds : 1.0f ), 0.0f, 1.0f );
+}
+
+void VobLightInfo::CalmColor() {
+    if ( IsPFXVobLight || Vob->IsStatic() || !Engine::GAPI->GetRendererState().RendererSettings.CalmFires() ) return;
+    const size_t frame = Engine::GAPI->GetFrameNumber();
+    if ( Fire.CalmFrame == frame ) return;
+    Fire.CalmFrame = frame;
+
+    const float3 color( Vob->GetLightColor() );
+    const float brightness = color.x * 0.299f + color.y * 0.587f + color.z * 0.114f;
+    const bool first = Fire.Brightness < 0.0f;
+    if ( first && brightness <= 0.001f ) return;
+    const float ease = first ? 1.0f : 1.0f - std::exp( -FireFrameTime() / kHueEaseSeconds );
+    if ( brightness > 0.001f ) {   // black has no hue
+        Fire.Hue.x += ( color.x / brightness - Fire.Hue.x ) * ease;
+        Fire.Hue.y += ( color.y / brightness - Fire.Hue.y ) * ease;
+        Fire.Hue.z += ( color.z / brightness - Fire.Hue.z ) * ease;
+    }
+    Fire.Brightness = first ? brightness : Fire.Brightness + ( brightness - Fire.Brightness ) * ease;
+}
+
+XMFLOAT3 VobLightInfo::GetLightPosition() const {
+    XMFLOAT3 pos = Vob->GetPositionWorld();
+    if ( Fire.IsCandle && Fire.HasFlame && Engine::GAPI->GetRendererState().RendererSettings.CalmFires() ) {
+        const XMFLOAT3 flame = ToWorldAxes( *Vob->GetWorldMatrixPtr(), Fire.Flame );
+        pos.x += flame.x; pos.y += flame.y + kAboveFlame; pos.z += flame.z;
+    }
+    return pos;
+}
+
+float3 VobLightInfo::GetLightColor() const {
+    float3 color( Vob->GetLightColor() );
+    if ( !Engine::GAPI->GetRendererState().RendererSettings.CalmFires() ) return color;
+    if ( Fire.Brightness >= 0.0f && !IsPFXVobLight && !Vob->IsStatic() ) {
+        const float brightness = color.x * 0.299f + color.y * 0.587f + color.z * 0.114f;
+        const float calm = std::lerp( Fire.Brightness, brightness, kFlickerShare );
+        color = float3( Fire.Hue.x * calm, Fire.Hue.y * calm, Fire.Hue.z * calm );
+    }
+    if ( Fire.IsCandle ) color = float3( color.x * kCandleShare, color.y * kCandleShare, color.z * kCandleShare );
+    return color;
+}
+
+XMFLOAT3 VobLightInfo::GetGlowOffset() const {
+    if ( !Fire.HasFlame ) return {};
+    if ( Fire.IsCandle && Engine::GAPI->GetRendererState().RendererSettings.CalmFires() ) return XMFLOAT3( 0.0f, -kAboveFlame, 0.0f );
+    return ToWorldAxes( *Vob->GetWorldMatrixPtr(), Fire.Flame );
+}
+
+float VobLightInfo::GetGlowStrength( float cameraDist, float range ) const {
+    const GothicRendererSettings& settings = Engine::GAPI->GetRendererState().RendererSettings;
+    if ( settings.VolumetricLevel() == GothicRendererSettings::VOLUMETRIC_LIGHT_OFF || settings.VolumetricLightsStrength <= 0.0f ) return 0.0f;
+    if ( Vob->IsStatic() && !IsPFXVobLight && !Fire.HasFlame ) return 0.0f;   // fill light
+    // Lights are collected while distance + range is below VisualFXDrawRadius
+    const float radius = std::max( settings.VisualFXDrawRadius, 1.0f );
+    const float spell = IsPFXVobLight ? std::min( 1.0f, kSpellGlowRange / std::max( range, 1.0f ) ) : 1.0f;
+    return Fire.GlowEase * Fire.Share * spell * std::clamp( ( radius - cameraDist - range ) / ( radius * kGlowFadeShare ), 0.0f, 1.0f );
+}
+
+uint32_t VobLightInfo::PackGlowOffset( const XMFLOAT3& offset, bool lantern ) {
+    const auto pack = []( float cm ) { return static_cast<uint32_t>( std::clamp( cm, -511.0f, 511.0f ) + 512.5f ); };
+    return pack( offset.x ) | pack( offset.y ) << 10 | pack( offset.z ) << 20 | ( lantern ? 1u << 30 : 0u );
 }

@@ -1035,6 +1035,9 @@
     <ClInclude Include="ReplacementTextures.h">
       <Filter>Engine</Filter>
     </ClInclude>
+    <ClInclude Include="D3D12Engine\D3D12Volumetric.h">
+      <Filter>Engine\D3D12</Filter>
+    </ClInclude>
     <ClInclude Include="D3D12Engine\D3D12Device.h">
       <Filter>Engine\D3D12</Filter>
     </ClInclude>
@@ -1541,6 +1544,9 @@
     </ClCompile>
     <ClCompile Include="ReplacementTextures.cpp">
       <Filter>Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="D3D12Engine\D3D12Volumetric.cpp">
+      <Filter>Engine\D3D12</Filter>
     </ClCompile>
     <ClCompile Include="D3D12Engine\D3D12Device.cpp">
       <Filter>Engine\D3D12</Filter>

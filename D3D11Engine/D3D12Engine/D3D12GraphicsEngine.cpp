@@ -8,6 +8,7 @@
 #include "D3D12LineRenderer.h"
 #include "D3D12Ocean.h"
 #include "D3D12WaterRipples.h"
+#include "D3D12Volumetric.h"
 #include "D3D12SnowTracks.h"
 #include "D3D12VertexBuffer.h"
 #include "D3D12Texture.h"
@@ -128,6 +129,8 @@ D3D12GraphicsEngine::D3D12GraphicsEngine( Rhi::Backend api ) : m_Api( api ), m_V
     m_Ocean->Attach( *this );
     m_WaterRipples = std::make_unique<D3D12WaterRipples>();
     m_WaterRipples->Attach( *this );
+    m_Volumetric = std::make_unique<D3D12Volumetric>();
+    m_Volumetric->Attach( *this );
     m_SnowTracks = std::make_unique<D3D12SnowTracks>();
     m_SnowTracks->Attach( *this );
 
@@ -688,6 +691,9 @@ bool D3D12GraphicsEngine::InitScene() {
         Logging::Wrn( "D3D12GraphicsEngine::Init: failed to create the fog zone pipelines (fog zone volumes unavailable)." );
     } else if ( !CreateFogZoneConstantBuffers() ) {
         Logging::Wrn( "D3D12GraphicsEngine::Init: failed to create the fog zone constant buffers (fog zone volumes unavailable)." );
+    }
+    if ( !m_Pipelines.CreateVolumetric() ) {
+        Logging::Wrn( "D3D12GraphicsEngine::Init: failed to create the volumetric light pipelines (volumetric light unavailable)." );
     }
     if ( !m_Pipelines.CreateAdvanceRain() ) {
         // Non-fatal: rain/snow is an opt-in weather effect (RendererSettings.EnableRain). AdvanceRain() guards

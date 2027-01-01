@@ -332,6 +332,7 @@ void PointLightSlotSelector::BuildCandidates( std::vector<Candidate>& out ) {
     const float release = activate + m_Cfg.DomeMargin;
     const float activateSq = activate * activate;
     const float releaseSq = release * release;
+    const float sweepSq = ( release + VobLightInfo::kMaxFlameOffset ) * ( release + VobLightInfo::kMaxFlameOffset );
 
     const XMVECTOR camPos = Engine::GAPI->GetCameraPositionXM();
     const bool overlayMode = settings.EnablePointlightShadows >= GothicRendererSettings::PLS_UPDATE_DYNAMIC;
@@ -356,7 +357,10 @@ void PointLightSlotSelector::BuildCandidates( std::vector<Candidate>& out ) {
         // Out of the world (oCWorld::DisableVob): in no leaf, lights nothing - no candidate, so its slot goes.
         if ( !info->InWorld ) continue;
 
-        const XMFLOAT3 pos = info->Vob->GetPositionWorld();
+        const XMFLOAT3 vobPos = info->Vob->GetPositionWorld();
+        if ( XMVectorGetX( XMVector3LengthSq( XMVectorSubtract( XMLoadFloat3( &vobPos ), camPos ) ) ) > sweepSq ) continue;
+        info->UpdateFire();   // may move a candle's light, so before its position is read
+        const XMFLOAT3 pos = info->GetLightPosition();
         const float distSq = XMVectorGetX( XMVector3LengthSq( XMVectorSubtract( XMLoadFloat3( &pos ), camPos ) ) );
         if ( distSq > releaseSq ) continue;
 

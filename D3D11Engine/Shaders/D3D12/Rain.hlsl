@@ -47,6 +47,7 @@ cbuffer RainTexCB : register( b2 )
 {
     uint TexArrayIndex;   // SRV heap slot of the active (rain or snow) Texture2DArray
     uint IsSnow;
+    uint VolumetricIndex;   // CBV of VolumetricFrameData, 0xFFFFFFFF = off
 };
 
 cbuffer RainShadowCB : register( b3 )
@@ -56,6 +57,7 @@ cbuffer RainShadowCB : register( b3 )
 };
 
 #include "include/RainParticleTypes.hlsl"
+#include "include/VolumetricLight.hlsl"
 
 StructuredBuffer<RainParticleDynamic> DynamicData : register( t0 );
 StructuredBuffer<RainParticleStatic>  StaticData  : register( t1 );
@@ -317,6 +319,7 @@ float4 RainColor( PS_INPUT i )
         // Slight white-ish tint, matches D3D11's SNOW_FEATURE branch in PS_Rain.hlsl.
         response = float4( 1.0f - (1.0f / 255.0f), 1.0f - (1.0f / 250.0f), 1.0f - (1.0f / 250.0f), response.w );
     }
+    [branch] if ( response.w > 0.0f ) response.rgb += VolumetricLight( VolumetricIndex, i.vPosition.xyz, SS_Wrap );
 
     return response;
 }

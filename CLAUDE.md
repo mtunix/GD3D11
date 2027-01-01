@@ -88,9 +88,9 @@ behavioural reference: when a D3D12 feature exists in D3D11, the D3D11 method of
 **D3D12/Vulkan renderer (`D3D12Engine/`, class `D3D12GraphicsEngine`).** Forward+ shading on a GPU-driven scene:
 mesh/VOB arenas, GPU culling with Hi-Z, `ExecuteIndirect` world/VOB/skeletal streams, bindless (SM 6.6 heap)
 materials, a visibility buffer (picking, normals/velocity rebuild, optional compute-classified resolve), CSM + point
-shadows, SSGI/DDGI, ray-traced shadows, FSR 1/2/3, plus extras D3D11 does not have (water wakes, tessellated
-snow prints). It talks only to the **RHI** (`RHI/Rhi.h`, `RHI/RhiCmdList.h`): D3D12-shaped vocabulary,
-refcounted `Rhi::` objects, `D3D12CmdList` = `Rhi::CmdList` (redundant-state filter). Implementations:
+shadows, SSGI/DDGI, volumetric light (`D3D12Volumetric.*`), ray-traced shadows, FSR 1/2/3, plus extras
+D3D11 does not have (water wakes, tessellated snow prints). It talks only to the **RHI** (`RHI/Rhi.h`, `RHI/RhiCmdList.h`):
+D3D12-shaped vocabulary, refcounted `Rhi::` objects, `D3D12CmdList` = `Rhi::CmdList` (redundant-state filter). Implementations:
 `D3D12Engine/D3D12Rhi.*` (thin forwarders, `D3D12Rhi::Native*()` escape hatches) and `VulkanEngine/VulkanRhi*.cpp`
 (translation, `VulkanRhi::*` escape hatches). A native call needs a backend check. Details: `d3d12-renderer` skill.
 
@@ -99,7 +99,7 @@ can't consume SM6). D3D12/Vulkan shaders are `Shaders/D3D12/*.hlsl` (+ `include/
 DXC COM API to DXIL SM 6.6+ or SPIR-V, so both keep live reload (NUMPAD0, or the automation `reload` step).
 `Shaders/include/` holds renderer-neutral HLSL that both compilers build (snow surface/light `SnowSurface.hlsl`,
 footprint compute `SnowTracksCore.hlsl`, snow-geometry field and grid `SnowField.hlsl`, `ParticleWeather.hlsl`,
-`MaterialLayerBlend.hlsl`, `FogZones.hlsl`, `RainWetnessSample.h`): a feature in both renderers keeps its math there
+`MaterialLayerBlend.hlsl`, `FogZones.hlsl`, `VolumetricPhase.hlsl`, `RainWetnessSample.h`): a feature in both renderers keeps its math there
 and each renderer only wraps its own resources around it. The same goes for the host side
 (`SnowTracks`/`SnowTrackMap`, `ParticleWeather.h`, `FogZones::FillConstants`): plan once, record per backend.
 `dxcompiler.dll` + `dxil.dll` must sit beside the mod; CI's packaging step fetches DXC 1.10.2611.19 from NuGet.

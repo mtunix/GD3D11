@@ -98,6 +98,6 @@ float4 PSMain( VS_OUT i ) : SV_TARGET
         s *= i.color.rgb;
     }
 
-    return float4( FinishTransparentColor( TransparencyFrameIndex, FX_FOG_MODE( Flags ), i.clip.xy, i.wpos,
-        s, c.rgb, c.a ), c.a );
+    return float4( FinishTransparentColor( TransparencyFrameIndex, FX_FOG_MODE( Flags ), i.clip.xyz, i.wpos,
+        s, c.rgb, c.a, smp ), c.a );
 }

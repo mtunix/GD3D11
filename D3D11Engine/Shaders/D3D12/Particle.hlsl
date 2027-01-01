@@ -154,6 +154,6 @@ float4 PSMain( VS_OUT i ) : SV_TARGET
             lin = ApplyParticleWeather( w, lin, c.a, exposure );
         }
     }
-    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xy, i.wpos,
-        s, lin, c.a ), c.a );
+    return float4( FinishTransparentColor( TransparencyFrameIndex, FogMode, i.clip.xyz, i.wpos,
+        s, lin, c.a, smp ), c.a );
 }

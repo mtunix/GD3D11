@@ -12,6 +12,7 @@
 #include "D3D11_Helpers.h"
 #include "LightingResourceLog.h"
 #include "RenderToTextureBuffer.h"
+#include "zCVisual.h"
 #include "zCVobLight.h"
 #include "D3D11Effect.h"
 #include "D3D11ShadowMap.h"
@@ -529,6 +530,14 @@ XRESULT D3D11TiledDeferredShading::DrawPointlightLights(
     return XR_SUCCESS;
 }
 
+// TiledPointLight::Glow: offset in 3 x 8 bits, 4 cm + 128, strength in 4 bits, share of the range (0.3 to 1) in 3, lantern
+static uint32_t PackGlow( const XMFLOAT3& offset, float strength, float rangeShare, bool lantern ) {
+    const auto pack = []( float cm ) { return static_cast<uint32_t>( std::clamp( cm / 4.0f, -127.0f, 127.0f ) + 128.5f ); };
+    const auto share = []( float v, float steps ) { return static_cast<uint32_t>( std::clamp( v, 0.0f, 1.0f ) * steps + 0.5f ); };
+    return pack( offset.x ) | pack( offset.y ) << 8 | pack( offset.z ) << 16 | share( strength, 15.0f ) << 24
+        | share( ( rangeShare - 0.3f ) / 0.7f, 7.0f ) << 28 | ( lantern ? 1u << 31 : 0u );
+}
+
 // With LimitLightIntensity a pixel shows its brightest light only, and the light loop skips the shadow lookup of every
 // light that cannot raise the maximum so far. It walks the lights in buffer order, so the likely winners go first.
 // The maximum does not depend on the order. D3D12 and Vulkan keep their nearest-first order, which skips as many.
@@ -573,6 +582,7 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
     EnsureBuffers( numTilesX, numTilesY );
 
     CullResult result = {};
+    LastLightCount = 0;
 
     // The single source of truth for which cubes a light owns and may sample this frame; filled by
     // DrawPointlightShadows earlier in the frame (PointLightSlotSelector::Select).
@@ -621,6 +631,7 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
     const float clampDt = std::clamp( Engine::GAPI->GetFrameTimeSec(), 0.0f, 0.1f );
     const float clampEase = 1.0f - std::exp( -clampDt / kClampEaseSeconds );
     const bool farFieldActive = static_cast<D3D11GraphicsEngine*>( Engine::GraphicsEngine )->IsFarFieldActive();
+    const bool volumetricLight = settings.VolumetricLevel() != GothicRendererSettings::VOLUMETRIC_LIGHT_OFF;
 
     for ( auto const& light : lights ) {
         zCVobLight* vob = light->Vob;
@@ -638,7 +649,9 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
 
         vob->DoAnimation();
 
-        float4 lightColor = float4( vob->GetLightColor() );
+        light->UpdateFire();
+        light->CalmColor();
+        float4 lightColor = light->GetLightColor();
         float lightRange = vob->GetLightRange();
         if ( vob->IsStatic() || light->IsIndoorVob ) {
             const bool leakingOutdoors = light->IsIndoorVob && !cameraIndoors;
@@ -648,19 +661,16 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
             else light->UnshadowedRangeScale += ( target - light->UnshadowedRangeScale ) * clampEase;
             if ( light->UnshadowedRangeScale < 0.999f ) lightRange *= light->UnshadowedRangeScale;
         }
-        float3 posWorld = vob->GetPositionWorld();
+        float3 posWorld = light->GetLightPosition();
 
         // Distance fade
         float dist;
         XMStoreFloat( &dist, XMVector3Length( XMLoadFloat3( &posWorld ) - camPos ) );
 
-        if ( dist + lightRange < settings.VisualFXDrawRadius ) {
-            float fadeEnd = settings.VisualFXDrawRadius;
-            float fadeFactor = std::min( 1.0f, std::max( 0.0f, ((fadeEnd - (dist + lightRange)) / lightRange) ) );
-            lightColor.x *= fadeFactor;
-            lightColor.y *= fadeFactor;
-            lightColor.z *= fadeFactor;
-        }
+        const float fadeFactor = std::clamp( ( settings.VisualFXDrawRadius - ( dist + lightRange ) ) / lightRange, 0.0f, 1.0f );
+        lightColor.x *= fadeFactor;
+        lightColor.y *= fadeFactor;
+        lightColor.z *= fadeFactor;
 
         float lightFactor = 1.2f;
         lightColor.x *= lightFactor;
@@ -681,7 +691,15 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
             settings.PointLightSpecularScale( vob->IsStatic() ) );
         tl.WetCoatScale = settings.PointLightWetReflectionScale( vob->IsStatic() );
         tl.FarFieldFade = farFieldActive && light->FarFieldBaked ? 1.0f : 0.0f;
-        tl.Pad = 0.0f;
+        tl.Glow = 0;
+        if ( volumetricLight ) {
+            // Without a cube the glow stays small, or it would show behind walls
+            const float target = hasShadow ? 1.0f : kUnshadowedStaticScale;
+            light->GlowRangeScale += ( target - light->GlowRangeScale ) * ( light->GlowRangeScale < 0.0f ? 1.0f : clampEase );
+            const float fullRange = vob->GetLightRange();
+            tl.Glow = PackGlow( light->GetGlowOffset(), light->GetGlowStrength( dist, fullRange ), fullRange * light->GlowRangeScale / std::max( lightRange, 1.0f ),
+                light->Fire.InLantern );
+        }
         tl.PositionWorld = XMFLOAT3( posWorld.x, posWorld.y, posWorld.z );
         // The range the cube was actually baked with, so the depth compare normalizes by the same far plane
         // the bake used - neither the animated range read above nor its unshadowed clamp.
@@ -700,6 +718,8 @@ D3D11TiledDeferredShading::CullResult D3D11TiledDeferredShading::CullLights(
         SortLightsBrightestFirst( std::span( lightData, result.TiledLightCount ) );
     memcpy( mapped.pData, lightData, result.TiledLightCount * sizeof( TiledPointLight ) );
     context->Unmap( m_LightBuffer.Get(), 0 );
+
+    LastLightCount = result.TiledLightCount;
 
     // Dispatch CS_LightCulling if we have lights
     if ( result.TiledLightCount > 0 ) {

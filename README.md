@@ -12,6 +12,7 @@ The new renderer is able to utilize more of the current GPU generation's power. 
   * Atmospheric Scattering, including a night sky with the moon
   * Normalmapping (OpenGL and DirectX style normal maps, BC5 compressed normal maps)
   * Ambient Occlusion: HBAO+, SAO or ASSAO
+  * Volumetric light: shafts of sunlight and moonlight, and a glow around torches, lamps, fires and spells
 * Water & Weather
   * Volumetric water with refractions, screen space reflections, waves and a configurable ocean color
   * Underwater effect

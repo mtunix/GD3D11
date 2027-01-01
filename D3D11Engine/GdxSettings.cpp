@@ -173,6 +173,10 @@ void Registry::RegisterAll( Registry& r ) {
     GDX_FLOAT( FogZoneSpeed ).Range( 0.0f, 10.0f );
     GDX_FLOAT( FogZoneDistance ).Range( 5000.0f, 150000.0f );
     GDX_FLOAT( FogZoneAbsorption ).Range( 0.0f, 1.0f );
+    GDX_ENUM( VolumetricLight, RS::VOLUMETRIC_LIGHT_OFF, RS::VOLUMETRIC_LIGHT_ULTRA );
+    GDX_FLOAT( VolumetricSunStrength ).Range( 0.0f, 3.0f );
+    GDX_FLOAT( VolumetricLightsStrength ).Range( 0.0f, 3.0f );
+    GDX_BOOL( CalmFireLight );
     GDX_FLOAT3( LowCloudDayColor );
     GDX_BOOL( DynamicWeather );
     GDX_FLOAT( WeatherVariety ).Range( 0.0f, 1.0f );

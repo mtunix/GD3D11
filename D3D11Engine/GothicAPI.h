@@ -1100,6 +1100,9 @@ public:
     /** Every particle-effect (.PFX) vob; resolve each with Get() */
     const std::vector<TrackedVobRef>& GetParticleEffectVobs() const { return ParticleEffectVobs; }
 
+    /** Every decal (.TGA) vob; resolve each with Get() */
+    const std::vector<TrackedVobRef>& GetDecalVobs() const { return DecalVobs; }
+
     /** Returns the collection of PolyStrip meshes infos */
     const std::map<zCTexture*, PolyStripInfo>& GetPolyStripInfos();
 

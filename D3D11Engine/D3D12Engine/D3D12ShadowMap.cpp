@@ -152,7 +152,7 @@ bool D3D12ShadowMap::CreateTextureAndViews( UINT size ) {
 	clear.Format = DXGI_FORMAT_D32_FLOAT;
 	clear.DepthStencil.Depth = 1.0f;        // normal-Z: 1.0 == far (NOT reversed-Z)
 
-	// Born in DEPTH_WRITE; each frame Prepare() writes then transitions to PIXEL_SHADER_RESOURCE and back.
+	// Born in DEPTH_WRITE; each frame Prepare() writes then transitions to ALL_SHADER_RESOURCE and back.
 	m_Map.Reset();
 	if ( FAILED( m_E->m_Rhi->CreateResource( allocDesc.HeapType, &dd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear, m_Map.ReleaseAndGetAddressOf(), Rhi::RESOURCE_FLAG_TRACK_LAYOUT ) ) )
 		return false;
@@ -1043,10 +1043,10 @@ if ( !m_E->m_FrameOpen || !m_Map || !m_CasterWorldPSO || !m_DsvHeap || !m_E->m_P
 	// split a BeginEvent/EndEvent pair across two command lists. RecordCascade emits its own per-cascade
 	// markers instead (on whichever list it is recording into).
 
-	// Return the map to DEPTH_WRITE if last frame's lit sampling left it in PIXEL_SHADER_RESOURCE.
+	// Return the map to DEPTH_WRITE if last frame's lit sampling left it in ALL_SHADER_RESOURCE.
 	if ( m_InPixelState ) {
 		m_E->m_CmdList->TransitionBarrier( m_Map.Get(),
-			D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE );
+			D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE );
 		m_InPixelState = false;
 	}
 
@@ -1879,13 +1879,13 @@ void D3D12ShadowMap::RecordCascade( UINT cascade, D3D12CmdList& cmdList, bool su
 
 
 void D3D12ShadowMap::TransitionToReadState( D3D12CmdList& cmdList ) {
-	// Hand the cascade array to PIXEL_SHADER_RESOURCE for the lit-pass PCF sampling; reverted at the top of next
+	// Hand the cascade array to ALL_SHADER_RESOURCE for the lit passes and the volumetric light; reverted at the top of next
 	// frame's Prepare(). (The point-shadow cube and the rain map do their own transition inside their own pass,
 	// which is self-contained in one list.)
 	if ( !cmdList || !m_Map || m_InPixelState ) return;
 	// Split with fence barriers: the depth decompress overlaps the sky draw until FinishReadState.
 	m_ReadStateToken = cmdList.BeginTransitions( {
-		{ m_Map.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE } } );
+		{ m_Map.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE } } );
 	m_InPixelState = true;
 }
 

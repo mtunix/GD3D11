@@ -60,7 +60,8 @@ namespace PointShadowCasters {
         const auto& settings = Engine::GAPI->GetRendererState().RendererSettings;
         // Mirrors the animated pass's per-vob tests, minus the indoor/outdoor one - being wrong there only
         // costs one empty overlay render.
-        const XMVECTOR pos = info->Vob->GetPositionWorldXM();
+        const XMFLOAT3 lightPos = info->GetLightPosition();
+        const XMVECTOR pos = XMLoadFloat3( &lightPos );
         if ( settings.DrawSkeletalMeshes ) {
             const XMVECTOR rangeSq = XMVectorReplicate( shadowRange * shadowRange );
             for ( const SkeletalVobInfo* vob : Engine::GAPI->GetAnimatedSkeletalMeshVobs() ) {
@@ -103,7 +104,7 @@ namespace PointShadowCasters {
     }
 
     CubeRenderScope::CubeRenderScope( VobLightInfo* info, float shadowRange ) {
-        const XMFLOAT3 vobPos = info->Vob->GetPositionWorld();
+        const XMFLOAT3 vobPos = info->GetLightPosition();
         const XMVECTOR vEyePt = XMLoadFloat3( &vobPos );
         const XMVECTOR c_XM_Right = XMVectorSet( 1.f, 0.f, 0.f, 0.f );
         const XMVECTOR c_XM_Left = XMVectorSet( -1.f, 0.f, 0.f, 0.f );

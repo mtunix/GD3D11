@@ -16,7 +16,7 @@
 
 #define GSKEL_SLOT_DRAW     (  10,  3,  0, VS )
 #define GSKEL_SLOT_MATERIAL (   6,  3,  3, PS )
-#define GSKEL_SLOT_GHOST    (   7,  1,  6, PS )   // b7 GhostCB (include/GhostCB.hlsl): the fade alpha
+#define GSKEL_SLOT_GHOST    (   7,  2,  6, PS )   // b7 GhostCB (include/GhostCB.hlsl): the fade alpha, volumetric light CBV
 #define GSKEL_SLOTS( X ) X( GSKEL, DRAW ) X( GSKEL, MATERIAL ) X( GSKEL, GHOST )
 
 #ifdef __cplusplus
@@ -32,7 +32,7 @@ GD_PUSH_LAYOUT( GhostSkeletal, GSKEL_SLOTS )
 #endif
 #define GSKEL_FIELDS_DRAW( F, S ) F( S, uint, SkelInstanceRow ) F( S, uint, SkelVertexBase ) F( S, uint, SkelDrawKey )
 #define GSKEL_FIELDS_MATERIAL( F, S ) F( S, uint, MatNormalIndex ) F( S, uint, MatOrmIndex ) F( S, uint, MatDiffuseIndex )
-#define GSKEL_FIELDS_GHOST( F, S ) F( S, float, GhostAlpha )
+#define GSKEL_FIELDS_GHOST( F, S ) F( S, float, GhostAlpha ) F( S, uint, GhostVolumetricIndex )
 
 // The shared includes declare these blocks through their *_DECL hooks.
 #ifdef SKELETAL_GHOST

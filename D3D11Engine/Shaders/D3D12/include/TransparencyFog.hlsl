@@ -7,6 +7,7 @@
 #define ATMOSPHERE_BINDLESS 1
 #include "AtmosphericScattering.hlsl"
 #include "GammaSpaceAdd.hlsl"
+#include "VolumetricLight.hlsl"
 #include "../../include/LowCloudVeil.hlsl"
 
 // What the fog fades toward, picked by the draw's blend mode (D3D11 ETransparencyFog).
@@ -52,7 +53,8 @@ struct TransparencyFrameData {
     uint CloudLayerIndex;    // LowClouds.hlsl's half-res clouds (premultiplied, gamma space), 0xFFFFFFFF = none
     uint CloudDepthIndex;    // as MistDepthIndex
     uint GodRayIndex;        // GodRays.hlsl's quarter-res rays, 0xFFFFFFFF = none this frame
-    uint3 Pad;
+    uint VolumetricIndex;    // CBV of VolumetricFrameData (include/VolumetricLight.hlsl), 0xFFFFFFFF = off this frame
+    uint2 Pad;
 };
 
 struct TransparencyWeather {
@@ -107,6 +109,7 @@ TransparencyFrameData LoadTransparencyFrame( uint index )
     d.HeightfogIndex = cb.HeightfogIndex;
     d.AtmosphereIndex = cb.AtmosphereIndex;
     d.FogActive = cb.FogActive;
+    d.VolumetricIndex = cb.VolumetricIndex;
     return d;
 }
 
@@ -164,10 +167,11 @@ float3 Modulate2Source( float3 srgb )
     return 0.5 * GSA_ToLinear( 2.0 * srgb );
 }
 
-// Final color of a transparent draw: DX7's gamma-space add for ADD, then self-fog. linearColor is the
-// draw's normal output, srgbColor the same color before linearization. Invalid frameIndex = unchanged.
-float3 FinishTransparentColor( uint frameIndex, uint mode, float2 pixel, float3 worldPos,
-                               float3 srgbColor, float3 linearColor, float alpha )
+// Final color of a transparent draw: DX7's gamma-space add for ADD, then self-fog and the volumetric light in front.
+// linearColor is the draw's normal output, srgbColor the same color before linearization; svpos = SV_Position,
+// smpLinear = any linear sampler. Invalid frameIndex = unchanged.
+float3 FinishTransparentColor( uint frameIndex, uint mode, float3 svpos, float3 worldPos,
+                               float3 srgbColor, float3 linearColor, float alpha, SamplerState smpLinear )
 {
     [branch]
     if ( mode == TF_MODE_MODULATE2 )
@@ -182,8 +186,21 @@ float3 FinishTransparentColor( uint frameIndex, uint mode, float2 pixel, float3 
     float3 rgb = linearColor;
     [branch]
     if ( mode == TF_MODE_ADD && tf.OpaqueSceneIndex != 0xFFFFFFFFu && alpha > ( 1.0 / 255.0 ) )
-        rgb = GammaSpaceAddSource( tf.OpaqueSceneIndex, pixel, srgbColor, alpha );
-    return ApplyTransparencyFog( tf, mode, rgb, worldPos );
+        rgb = GammaSpaceAddSource( tf.OpaqueSceneIndex, svpos.xy, srgbColor, alpha );
+    rgb = ApplyTransparencyFog( tf, mode, rgb, worldPos );
+    // Blended over (or replacing) pixels that hold it; ADD and the multiplies keep what is there
+    [branch]
+    if ( mode == TF_MODE_BLEND )
+        rgb += VolumetricLight( tf.VolumetricIndex, svpos, smpLinear );
+    return rgb;
+}
+
+// The volumetric light in front of a surface that does not go through FinishTransparentColor.
+float3 TransparencyVolumetricLight( uint frameIndex, float3 svpos, SamplerState smpLinear )
+{
+    [branch] if ( frameIndex == 0xFFFFFFFFu ) return 0.0;
+    GD_HEAP_CB( TransparencyFrameData, cb, frameIndex );
+    return VolumetricLight( cb.VolumetricIndex, svpos, smpLinear );
 }
 
 // ApplyTransparencyFog (TF_MODE_BLEND) plus the light the fog pass adds on top of the scene: god rays and the golden

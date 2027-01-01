@@ -446,6 +446,40 @@
         }
       }
     },
+    "volumetric_light": {
+      "time": "16:00",
+      "at": "NW_FARM3_PATH_01",
+      "camera": [
+        48274,
+        3150,
+        -18232,
+        250,
+        -15
+      ],
+      "crop": [
+        180,
+        60,
+        560,
+        760
+      ],
+      "images": {
+        "E_VolumetricLight_VOLUMETRIC_LIGHT_OFF": {
+          "General.VolumetricLight": 0
+        },
+        "E_VolumetricLight_VOLUMETRIC_LIGHT_LOW": {
+          "General.VolumetricLight": 1
+        },
+        "E_VolumetricLight_VOLUMETRIC_LIGHT_MEDIUM": {
+          "General.VolumetricLight": 2
+        },
+        "E_VolumetricLight_VOLUMETRIC_LIGHT_HIGH": {
+          "General.VolumetricLight": 3
+        },
+        "E_VolumetricLight_VOLUMETRIC_LIGHT_ULTRA": {
+          "General.VolumetricLight": 4
+        }
+      }
+    },
     "lamps": {
       "time": "23:00",
       "at": "NW_CITY_MAINSTREET_01",

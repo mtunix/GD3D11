@@ -250,13 +250,13 @@ void D3D12GraphicsEngine::GatherRtLights() {
         if ( isStatic && !info->IsPFXVobLight && !s_keepStatic ) continue;
         const float range = info->Vob->GetLightRange();
         if ( range <= 0.0f ) continue;
-        const XMFLOAT3 pos = info->Vob->GetPositionWorld();
+        const XMFLOAT3 pos = info->GetLightPosition();
         const float distSq = XMVectorGetX( XMVector3LengthSq( XMVectorSubtract( XMLoadFloat3( &pos ), c ) ) );
         const float r = reach + range;
         if ( distSq > r * r ) continue;
         // Colour as last animated: visible lights ran DoAnimation this frame, the rest keep their last frame
         constexpr float lightFactor = 1.2f;   // as BuildFrameLightBuffer, and the same linear conversion
-        const XMFLOAT3 color = GothicLightColorToLinear( info->Vob->GetLightColor(), lightFactor );
+        const XMFLOAT3 color = GothicLightColorToLinear( info->GetLightColor(), lightFactor );
         s_picks.push_back( { reinterpret_cast<uintptr_t>( info->Vob ), pos, color, range, distSq, !isStatic || info->IsPFXVobLight } );
     }
     if ( Engine::GAPI->GetRendererState().RendererSettings.GiLook.EffectLights ) {

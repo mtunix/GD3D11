@@ -14,6 +14,7 @@
 #include "D3D12GraphicsEngine.h"
 #include "D3D12RenderGraph.h"
 #include "D3D12RayTracing.h"
+#include "D3D12Volumetric.h"
 #include "../Engine.h"
 #include "../GothicAPI.h"
 #include "../GSky.h"
@@ -77,7 +78,8 @@ namespace {
         uint32_t CloudLayerIndex;
         uint32_t CloudDepthIndex;
         uint32_t GodRayIndex;
-        uint32_t Pad[3];
+        uint32_t VolumetricIndex;
+        uint32_t Pad[2];
     };
     static_assert( sizeof( TransparencyFrameCB ) == 288, "TransparencyFrameCB must match the HLSL TransparencyFrameData" );
 
@@ -397,6 +399,7 @@ void D3D12GraphicsEngine::PrepareTransparencyFrame( UINT backdropSlot, bool back
     data.CloudLayerIndex = clouds ? m_LowCloudLayerSrvSlot : UINT_MAX;
     data.CloudDepthIndex = clouds ? m_LowCloudDepthSrvSlot : UINT_MAX;
     data.GodRayIndex = m_GodRaySrvSlot;
+    data.VolumetricIndex = m_Volumetric ? m_Volumetric->FrameCbvSlot() : UINT_MAX;
 
     // Particle weather (include/ParticleWeather.hlsl, host side shared with D3D11 in ParticleWeather.h). The rain
     // map is the one the lit passes' wetness reads (same validity test as UploadWetnessConstants); it doubles as the
@@ -486,6 +489,45 @@ UINT D3D12GraphicsEngine::WriteTransparencyCameraToFrame() {
 // instead. Same conversion DoF's scratch textures got — see D3D12DoF.cpp.
 
 
+HeightFogShape MakeHeightFogShape() {
+    const auto& settings = Engine::GAPI->GetRendererState().RendererSettings;
+    HeightFogShape shape = { settings.FogGlobalDensity, settings.FogHeightFalloff, settings.FogHeight, 0.0f, 0.0f };
+
+    const float fnear = 15000.0f;
+    const float ffar = 60000.0f;
+    const float secScale = std::min<float>( settings.SectionDrawRadius, settings.FogRange );
+
+    // No fixed far limit: the old 83200 / 27800 caps were these formulas at 7 sections. The fog now
+    // follows min(SectionDrawRadius, FogRange) however far the player draws the world.
+    shape.WeightZNear = std::max( 0.0f, WORLD_SECTION_SIZE * ( ( secScale - 0.5f ) * 0.7f ) - ( ffar - fnear ) );
+    shape.WeightZFar = WORLD_SECTION_SIZE * ( ( secScale - 0.5f ) * 0.8f );
+
+    const float zone = Engine::GAPI->GetFogOverride();
+#if !defined(BUILD_GOTHIC_1_08k) && !defined(BUILD_1_12F)
+    const float fogDensityFactor = 2;
+    const float fogDensityFactorRain = ( 1.0f - zone );
+#else
+    const float fogDensityFactor = pow( 15000.0f / Engine::GAPI->GetFarZ(), 4.0f );
+    const float fogDensityFactorRain = 1.0f;
+#endif
+
+    if ( zone > 0.0f ) {
+        shape.Height = Toolbox::lerp( shape.Height, Engine::GAPI->GetCameraPosition().y + 10000, zone );
+        shape.Density = Toolbox::lerp( shape.Density, shape.Density * fogDensityFactor, zone );
+#if !defined(BUILD_GOTHIC_1_08k) && !defined(BUILD_1_12F)
+        shape.Falloff = Toolbox::lerp( shape.Falloff, 0.000001f, zone );
+        shape.WeightZNear = Toolbox::lerp( shape.WeightZNear, WORLD_SECTION_SIZE * 0.09f, zone );
+        shape.WeightZFar = Toolbox::lerp( shape.WeightZFar, WORLD_SECTION_SIZE * 0.8f, zone );
+#endif
+    }
+
+    GSky* sky = Engine::GAPI->GetSky();
+    shape.Density = Toolbox::lerp( shape.Density, settings.RainFogDensity,
+        std::max( Engine::GAPI->GetRainFXWeight(), sky ? sky->GetWeatherFogDensityWeight() : 0.0f ) * fogDensityFactorRain );
+    return shape;
+}
+
+
 bool D3D12GraphicsEngine::EvaluateHeightFogActive() const {
     // Mirrors D3D11's `compositionHeightFog = DrawFog && isOutdoor`, plus a D3D12-side resource check so a
     // failed CreateFog()/CreateFogConstantBuffers() can't switch the shaders' linear fog off with nothing
@@ -554,7 +596,7 @@ void D3D12GraphicsEngine::RenderFogAndGodRays( D3D12RenderGraph& graph ) {
                 godRays = false;   // sun behind the camera
             } else {
                 zoomConsts->Decay = settings.GodRayDecay;
-                zoomConsts->Weight = settings.GodRayWeight;
+                zoomConsts->Weight = settings.GodRayWeight * m_Volumetric->GodRayScale();
                 zoomConsts->Density = settings.GodRayDensity;
                 zoomConsts->Center[0] = sunPosition.x / 2.0f + 0.5f;
                 zoomConsts->Center[1] = sunPosition.y / -2.0f + 0.5f;
@@ -686,46 +728,19 @@ void D3D12GraphicsEngine::RenderFogAndGodRays( D3D12RenderGraph& graph ) {
         }
         XMStoreFloat4x4( &cb.InvView, XMMatrixInverse( nullptr, Engine::GAPI->GetViewMatrixXM() ) );
         cb.CameraPosition = Engine::GAPI->GetCameraPosition();
-        cb.HF_GlobalDensity = settings.FogGlobalDensity;
-        cb.HF_HeightFalloff = settings.FogHeightFalloff;
+        const HeightFogShape shape = MakeHeightFogShape();
+        cb.HF_GlobalDensity = shape.Density;
+        cb.HF_HeightFalloff = shape.Falloff;
+        cb.HF_FogHeight = shape.Height;
+        cb.HF_WeightZNear = shape.WeightZNear;
+        cb.HF_WeightZFar = shape.WeightZFar;
 
-        float height = settings.FogHeight;
         GSky* weatherSky = Engine::GAPI->GetSky();
         const XMFLOAT3 weatherFog = weatherSky ? weatherSky->GetGradedFogColorMod( settings.FogColorMod ) : XMFLOAT3( settings.FogColorMod );
         XMVECTOR color = XMLoadFloat3( &weatherFog );
 
-        const float fnear = 15000.0f;
-        const float ffar = 60000.0f;
-        const float secScale = std::min<float>( settings.SectionDrawRadius, settings.FogRange );
+        if ( Engine::GAPI->GetFogOverride() > 0.0f ) color = Engine::GAPI->GetFogColor();
 
-        cb.HF_WeightZNear = std::max( 0.0f, WORLD_SECTION_SIZE * ( ( secScale - 0.5f ) * 0.7f ) - ( ffar - fnear ) );
-        cb.HF_WeightZFar = WORLD_SECTION_SIZE * ( ( secScale - 0.5f ) * 0.8f );
-
-        // No fixed far limit: the old 83200 / 27800 caps were these formulas at 7 sections. The fog now
-        // follows min(SectionDrawRadius, FogRange) however far the player draws the world.
-
-#if !defined(BUILD_GOTHIC_1_08k) && !defined(BUILD_1_12F)
-        const float fogDensityFactor = 2;
-        const float fogDensityFactorRain = ( 1.0f - Engine::GAPI->GetFogOverride() );
-#else
-        const float fogDensityFactor = pow( 15000.0f / Engine::GAPI->GetFarZ(), 4.0f );
-        const float fogDensityFactorRain = 1.0f;
-#endif
-
-        if ( Engine::GAPI->GetFogOverride() > 0.0f ) {
-            height = Toolbox::lerp( height, Engine::GAPI->GetCameraPosition().y + 10000, Engine::GAPI->GetFogOverride() );
-            color = Engine::GAPI->GetFogColor();
-#if !defined(BUILD_GOTHIC_1_08k) && !defined(BUILD_1_12F)
-            cb.HF_HeightFalloff = Toolbox::lerp( cb.HF_HeightFalloff, 0.000001f, Engine::GAPI->GetFogOverride() );
-#endif
-            cb.HF_GlobalDensity = Toolbox::lerp( cb.HF_GlobalDensity, cb.HF_GlobalDensity * fogDensityFactor, Engine::GAPI->GetFogOverride() );
-#if !defined(BUILD_GOTHIC_1_08k) && !defined(BUILD_1_12F)
-            cb.HF_WeightZNear = Toolbox::lerp( cb.HF_WeightZNear, WORLD_SECTION_SIZE * 0.09f, Engine::GAPI->GetFogOverride() );
-            cb.HF_WeightZFar = Toolbox::lerp( cb.HF_WeightZFar, WORLD_SECTION_SIZE * 0.8f, Engine::GAPI->GetFogOverride() );
-#endif
-        }
-
-        cb.HF_FogHeight = height;
         cb.HF_ProjAB = float2( Engine::GAPI->GetProjectionMatrix()._33, Engine::GAPI->GetProjectionMatrix()._34 );
 
         const float rain = Engine::GAPI->GetRainFXWeight();
@@ -757,8 +772,10 @@ void D3D12GraphicsEngine::RenderFogAndGodRays( D3D12RenderGraph& graph ) {
                 cb.HF_Glaze = float4( tod.GlazeLift, tod.GlazeGain, tod.GlazeFloorStart, tod.GlazeFloor );
             }
         }
-        cb.HF_GlobalDensity = Toolbox::lerp( cb.HF_GlobalDensity, settings.RainFogDensity,
-            std::max( rain, weatherSky ? weatherSky->GetWeatherFogDensityWeight() : 0.0f ) * fogDensityFactorRain );
+        // The sun shafts and lamp glow of the volumetric light replace part of the glaze and of the probes' fog glow
+        cb.HF_Glaze.y *= m_Volumetric->GlazeScale();
+        const bool probeGlow = m_DdgiPublished && settings.GiLook.FogGlow > 0.0f;
+        cb.HF_pad2 = probeGlow ? m_Volumetric->UpdateLampPresence() : 0.0f;
 
         memcpy( m_FogCBMapped[m_FrameIndex], &cb, sizeof( cb ) );
 

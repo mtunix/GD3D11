@@ -427,6 +427,207 @@ void D3D11ShadowMap::Resize( int size ) {
     m_ForceFullCascadeUpdate = true;
 }
 
+namespace {
+    // Mirror of VolumetricLightCB (PS_PFX_VolumetricLight.hlsl)
+    struct VolumetricLightConstantBuffer {
+        XMFLOAT3 SunLight;
+        float SunRange;
+        float PhaseForward, PhaseSide, SunCurve, Scattering;
+        uint32_t SunSteps, PointSteps, LightCount, NumTilesX;
+        float ClusterNearZ, ClusterFarZ, PointStrength, DitherOffset;
+        float FogHeight, FogFalloff, FogDensity, FogZNear;
+        float FogZFar, MaxDepth;
+        uint32_t Resolution[2];
+        uint32_t SubZones;
+        float SunOpenCut;
+        float Pad[2];
+    };
+    static_assert( sizeof( VolumetricLightConstantBuffer ) == 112 );
+
+    constexpr float kVolumetricSunRange = 9000.0f;             // light further away hides the beams
+    constexpr float kVolumetricScattering = 1.0f / 4500.0f;    // haze per cm
+
+    float VolumetricSunHeight() {
+        return XMVectorGetY( XMVector3Normalize( XMLoadFloat3( &Engine::GAPI->GetSky()->GetAtmosphereCB().AC_LightPos ) ) );
+    }
+
+    /** 0 = the sun is low, 1 = it stands as high as at noon */
+    float VolumetricNoon() {
+        const float noon = std::clamp( ( VolumetricSunHeight() - 0.15f ) / 0.55f, 0.0f, 1.0f );
+        return noon * noon * ( 3.0f - 2.0f * noon );
+    }
+
+    /** Share taken from air that is lit all the way: that is haze, not a beam. Same values as D3D12Volumetric.cpp. */
+    float VolumetricSunOpenCut( bool moon ) { return moon ? 0.75f : std::lerp( 0.5f, 0.65f, VolumetricNoon() ); }
+
+    /** Sun or moon light with every gain but phase and curve: strong under a low sun, weak at noon, gentle in rain. */
+    XMFLOAT3 VolumetricSunLight( const DS_ScreenQuadConstantBuffer& scb ) {
+        constexpr float kSunGainLow = 0.20f, kSunGainNoon = 0.06f, kMoonGain = 0.55f;
+        const float strength = Engine::GAPI->GetRendererState().RendererSettings.VolumetricSunStrength;
+        XMFLOAT3 light;
+        if ( scb.SQ_MoonLight.w > 0.5f ) {
+            XMStoreFloat3( &light, XMVectorSet( scb.SQ_MoonLight.x, scb.SQ_MoonLight.y, scb.SQ_MoonLight.z, 0.0f ) * ( kMoonGain * strength ) );
+            return light;
+        }
+        const float height = VolumetricSunHeight();
+        const float dim = Engine::GAPI->GetSky()->GetSunDimWeight( Engine::GAPI->GetRainFXWeight() );
+        const float gain = std::lerp( kSunGainLow, kSunGainNoon, VolumetricNoon() ) * strength * scb.SQ_LightColor.w
+            * ( 1.0f - 0.5f * dim ) * std::clamp( height * 10.0f, 0.0f, 1.0f );
+        // D3D11 keeps its sun white all day, the air needs the warmth of a low sun
+        const XMVECTOR tint = XMVectorLerp( XMVectorSet( 1.0f, 0.74f, 0.48f, 0.0f ), XMVectorSet( 1.0f, 0.93f, 0.80f, 0.0f ), std::clamp( height * 2.0f, 0.0f, 1.0f ) );
+        XMStoreFloat3( &light, XMVectorSet( scb.SQ_LightColor.x, scb.SQ_LightColor.y, scb.SQ_LightColor.z, 0.0f ) * tint * gain );
+        return light;
+    }
+
+    /** Draws into the bound target and releases it and slots 0-3. */
+    void DrawVolumetricQuad( D3D11GraphicsEngine* engine, INT2 size, bool additive ) {
+        auto& context = engine->GetContext();
+        D3D11_VIEWPORT vp = {};
+        vp.Width = static_cast<float>( size.x );
+        vp.Height = static_cast<float>( size.y );
+        vp.MaxDepth = 1.0f;
+        context->RSSetViewports( 1, &vp );
+
+        auto& state = Engine::GAPI->GetRendererState();
+        state.RasterizerState.SetDefault();
+        state.RasterizerState.CullMode = GothicRasterizerStateInfo::CM_CULL_NONE;
+        state.RasterizerState.SetDirty();
+        state.BlendState.SetDefault();
+        if ( additive ) {
+            state.BlendState.SetAdditiveBlending();
+            state.BlendState.SrcBlend = GothicBlendStateInfo::BF_ONE;
+            state.BlendState.SrcBlendAlpha = GothicBlendStateInfo::BF_ZERO;
+            state.BlendState.DestBlendAlpha = GothicBlendStateInfo::BF_ONE;
+        }
+        state.BlendState.SetDirty();
+        state.DepthState.DepthBufferCompareFunc = GothicDepthBufferStateInfo::CF_COMPARISON_ALWAYS;
+        state.DepthState.DepthWriteEnabled = false;
+        state.DepthState.SetDirty();
+
+        engine->GetPfxRenderer()->DrawFullScreenQuad();
+
+        ID3D11ShaderResourceView* nullSRVs[4] = {};
+        context->PSSetShaderResources( 0, 4, nullSRVs );
+        ID3D11RenderTargetView* nullRTV = nullptr;
+        context->OMSetRenderTargets( 1, &nullRTV, nullptr );
+        state.BlendState.SetDefault();
+        state.BlendState.SetDirty();
+        state.DepthState.DepthBufferCompareFunc = GothicDepthBufferStateInfo::DEFAULT_DEPTH_COMP_STATE;
+        state.DepthState.DepthWriteEnabled = true;
+        state.DepthState.SetDirty();
+    }
+}
+
+bool D3D11ShadowMap::IsVolumetricSunActive() const {
+    const auto& settings = Engine::GAPI->GetRendererState().RendererSettings;
+    return settings.VolumetricLevel() != GothicRendererSettings::VOLUMETRIC_LIGHT_OFF
+        && settings.VolumetricSunStrength > 0.0f && settings.EnableShadows && settings.DrawShadowGeometry && !m_CascadeSplits.empty()
+        && !Engine::GAPI->IsIndoorWorld() && !Engine::GAPI->IsUnderWater() && Engine::GAPI->GetSky()->IsMainLightUp();
+}
+
+float D3D11ShadowMap::GetGodRayShare() const {
+    if ( !IsVolumetricSunActive() ) return 1.0f;
+    const float shafts = std::clamp( VolumetricSunHeight() * 10.0f, 0.0f, 1.0f )
+        * std::min( Engine::GAPI->GetRendererState().RendererSettings.VolumetricSunStrength, 1.0f )
+        * ( 1.0f - std::clamp( Engine::GAPI->GetRainFXWeight(), 0.0f, 1.0f ) );   // dim shafts replace nothing
+    return std::lerp( 1.0f, 0.6f, shafts );
+}
+
+bool D3D11ShadowMap::RenderVolumetricLight( ID3D11RenderTargetView* layerRTV, INT2 layerSize, ID3D11ShaderResourceView* sceneDepth ) {
+    const auto& settings = Engine::GAPI->GetRendererState().RendererSettings;
+    if ( settings.VolumetricLevel() == GothicRendererSettings::VOLUMETRIC_LIGHT_OFF ) return false;
+    const bool sun = IsVolumetricSunActive();
+    const bool lights = m_TiledDeferred && settings.EnableTiledLighting && settings.VolumetricLightsStrength > 0.0f && m_TiledDeferred->LastLightCount > 0;
+    if ( !sun && !lights ) return false;
+
+    auto engine = reinterpret_cast<D3D11GraphicsEngine*>( Engine::GraphicsEngine );
+    auto ps = engine->GetShaderManager().GetPShader( PShaderID::PS_PFX_VolumetricLight );
+    if ( !ps ) return false;
+
+    constexpr struct { uint32_t Sun, Point; } kSteps[] = { { 0, 0 }, { 16, 4 }, { 24, 6 }, { 40, 8 }, { 56, 12 } };
+    const auto& steps = kSteps[std::clamp<size_t>( settings.VolumetricLevel(), 0, std::size( kSteps ) - 1 )];
+    const DS_ScreenQuadConstantBuffer scb = FillSunCSMConstantBuffer();
+    const INT2 resolution = engine->GetResolution();
+
+    VolumetricLightConstantBuffer cb = {};
+    cb.PhaseForward = 0.4f;
+    cb.PhaseSide = 0.4f;
+    cb.SunCurve = 1.2f;
+    cb.Scattering = kVolumetricScattering;
+    cb.SunSteps = steps.Sun;
+    cb.PointSteps = steps.Point;
+    cb.DitherOffset = settings.GetIsTAAEnabled() ? fmodf( ( Engine::GAPI->GetFrameNumber() % 64 ) * 0.618034f, 1.0f ) : 0.5f;
+    cb.Resolution[0] = static_cast<uint32_t>( resolution.x );
+    cb.Resolution[1] = static_cast<uint32_t>( resolution.y );
+    if ( sun ) {
+        cb.SunLight = VolumetricSunLight( scb );
+        cb.SunOpenCut = VolumetricSunOpenCut( scb.SQ_MoonLight.w > 0.5f );
+        cb.SunRange = std::min( kVolumetricSunRange, 0.9f * m_CascadeSplits.back() );
+        for ( const XMFLOAT4& zone : scb.SQ_FogSubCenterAmount ) cb.SubZones |= zone.w > 0.0f ? 1u : 0u;
+    }
+    if ( settings.DrawFog && !Engine::GAPI->IsIndoorWorld() ) {
+        HeightfogConstantBuffer fog = {};
+        D3D11PfxRenderer::BuildHeightfogCB( fog );
+        cb.FogHeight = fog.HF_FogHeight;
+        cb.FogFalloff = fog.HF_HeightFalloff;
+        cb.FogDensity = fog.HF_GlobalDensity;
+        cb.FogZNear = fog.HF_WeightZNear;
+        cb.FogZFar = fog.HF_WeightZFar;
+    }
+    // As CS_LightCulling was dispatched with
+    cb.ClusterNearZ = Engine::GAPI->GetNearPlane();
+    cb.ClusterFarZ = std::max( CLUSTER_MIN_FAR_Z, settings.VisualFXDrawRadius );
+    cb.MaxDepth = lights ? std::max( cb.SunRange, cb.ClusterFarZ ) : cb.SunRange;
+    m_VolumetricMaxDepth = cb.MaxDepth;
+    if ( lights ) {
+        cb.PointStrength = settings.VolumetricLightsStrength;
+        cb.LightCount = m_TiledDeferred->LastLightCount;
+        cb.NumTilesX = ( cb.Resolution[0] + CLUSTER_TILE_SIZE - 1 ) / CLUSTER_TILE_SIZE;
+    }
+
+    engine->GetShaderManager().GetVShader( VShaderID::VS_PFX )->Apply();
+    ps->Apply();
+    ps->UpdateBuffer( "DS_ScreenQuadConstantBuffer", &scb, sizeof( scb ) );
+    ps->UpdateBuffer( "VolumetricLightCB", &cb, sizeof( cb ) );
+    m_context->OMSetRenderTargets( 1, &layerRTV, nullptr );   // before the depth is bound for reading
+    m_context->PSSetShaderResources( 2, 1, &sceneDepth );
+    BindToPixelShader( m_context.Get(), TX_ShadowmapArray );
+    BindSampler( m_context.Get(), 2 );
+
+    // Forward+ keeps its own buffers in these slots
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> previous[4];
+    m_context->PSGetShaderResources( 10, 4, previous[0].GetAddressOf() );
+    ID3D11ShaderResourceView* lightSRVs[4] = {};
+    if ( lights ) {
+        lightSRVs[0] = m_TiledDeferred->GetLightBufferSRV();
+        lightSRVs[1] = m_TiledDeferred->GetLightGridSRV();
+        lightSRVs[2] = m_TiledDeferred->GetShadowDynCubeArraySRV();
+        lightSRVs[3] = m_TiledDeferred->GetShadowStaticCubeArraySRV();
+    }
+    m_context->PSSetShaderResources( 10, 4, lightSRVs );
+    DrawVolumetricQuad( engine, layerSize, false );
+    m_context->PSSetShaderResources( 10, 4, previous[0].GetAddressOf() );
+    return true;
+}
+
+void D3D11ShadowMap::CompositeVolumetricLight( ID3D11RenderTargetView* outputRTV, ID3D11ShaderResourceView* layerSRV, INT2 layerSize, ID3D11ShaderResourceView* sceneDepth ) {
+    auto engine = reinterpret_cast<D3D11GraphicsEngine*>( Engine::GraphicsEngine );
+    auto ps = engine->GetShaderManager().GetPShader( PShaderID::PS_PFX_VolumetricLightComposite );
+    if ( !ps ) return;
+    engine->GetShaderManager().GetVShader( VShaderID::VS_PFX )->Apply();
+    ps->Apply();
+    const float cb[4] = { m_VolumetricMaxDepth, kVolumetricScattering, 1.0f / layerSize.x, 1.0f / layerSize.y };
+    ps->UpdateBuffer( "VolumetricCompositeCB", cb, sizeof( cb ) );
+    auto clampSampler = engine->GetClampSamplerState();
+    m_context->PSSetSamplers( 0, 1, &clampSampler );
+    m_context->OMSetRenderTargets( 1, &outputRTV, nullptr );
+    m_context->PSSetShaderResources( 0, 1, &layerSRV );
+    m_context->PSSetShaderResources( 2, 1, &sceneDepth );
+    DrawVolumetricQuad( engine, engine->GetResolution(), true );
+    auto defaultSampler = engine->GetDefaultSamplerState();
+    m_context->PSSetSamplers( 0, 1, &defaultSampler );
+}
+
 void D3D11ShadowMap::BindToPixelShader( ID3D11DeviceContext1* context, UINT slot ) {
     if ( m_useAtlas ) {
         if ( m_shadowAtlas ) m_shadowAtlas->BindToPixelShader( context, slot );

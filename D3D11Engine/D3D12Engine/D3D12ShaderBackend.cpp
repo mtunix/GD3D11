@@ -593,7 +593,7 @@ namespace {
     bool UsesSceneColorDither( const std::string& fileName ) {
         const size_t slash = fileName.find_last_of( "/\\" );
         const char* base = fileName.c_str() + ( slash == std::string::npos ? 0 : slash + 1 );
-        for ( const char* f : { "Sky.hlsl", "HeightFog.hlsl", "LowClouds.hlsl", "TAAResolve.hlsl" } )
+        for ( const char* f : { "Sky.hlsl", "HeightFog.hlsl", "LowClouds.hlsl", "Volumetric.hlsl", "TAAResolve.hlsl" } )
             if ( _stricmp( base, f ) == 0 ) return true;
         return false;
     }
@@ -902,7 +902,7 @@ void D3D12ShaderBackend::SetMsaaReplay( uint32_t samples ) { g_MsaaReplay = samp
 
 void D3D12ShaderBackend::AddMsaaVariants( uint32_t samples, bool vis ) const {
     static const std::unordered_set<std::string> kFiles = { "World.hlsl", "DepthPrepass.hlsl", "Vob.hlsl", "Skeletal.hlsl", "Vegetation.hlsl", "Sky.hlsl",
-        "HeightFog.hlsl", "FogZones.hlsl", "Water.hlsl" };
+        "HeightFog.hlsl", "FogZones.hlsl", "Volumetric.hlsl", "Water.hlsl" };
     EnsureManifestLoaded( m_IL );
     std::lock_guard<std::mutex> lock( g_ManifestMutex );
     std::vector<ShaderJob> twins;

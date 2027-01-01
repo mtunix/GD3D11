@@ -1703,6 +1703,21 @@ void RenderAdvancedColumn1( GothicRendererSettings& settings, GothicAPI* gapi ) 
             ImGui::PopID();
         }
 
+        ImGui::SeparatorText( "Volumetric Light" );
+        {
+            ImGui::PushID( "VolumetricLightSettings" );
+            // The level is "Volumetric Light" in the settings window (F11), Effects tab.
+            ImGui::BeginDisabled( settings.VolumetricLight == GothicRendererSettings::VOLUMETRIC_LIGHT_OFF );
+            ImGui::SliderFloat( "Sun Strength", &settings.VolumetricSunStrength, 0.0f, 3.0f );
+            ImGui::SetItemTooltip( "Shafts of the sun and the moon. 1 is the tuned look, 0 switches them off." );
+            ImGui::SliderFloat( "Lights Strength", &settings.VolumetricLightsStrength, 0.0f, 3.0f );
+            ImGui::SetItemTooltip( "Glow around torches, lamps, fires and spells. 1 is the tuned look, 0 switches it off." );
+            ImGui::Checkbox( "Calm Fires", &settings.CalmFireLight );
+            ImGui::SetItemTooltip( "Fire light keeps its hue and flickers less. Candle light sits on its flame and is half as bright.\nAlso changes how fires light the ground and walls." );
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+
         ImGui::SeparatorText( "Dynamic Weather" );
         {
             ImGui::PushID( "DynamicWeatherSettings" );

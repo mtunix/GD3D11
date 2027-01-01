@@ -433,7 +433,8 @@ float4 PSAlphaRimBindless( VS_OUT i ) : SV_TARGET
     float matched;
     const float4 veil = TransparencyVeil( TransparencyFrameAdd - 1u, i.clip.xy, i.clip.z, matched );
     const float3 fogged = TransparencyFogAndLight( TransparencyFrameAdd - 1u, i.clip.xy, i.wpos, rgb, smp );
-    return float4( fogged * ( 1.0 - veil.a ) + veil.rgb, a * matched );
+    const float3 air = TransparencyVolumetricLight( TransparencyFrameAdd - 1u, i.clip.xyz, smp );   // over the veil, as the composite
+    return float4( fogged * ( 1.0 - veil.a ) + veil.rgb + air, a * matched );
 }
 
 // --- BLENDED instanced VOBs (cobwebs, hanging cloth, magic sheets) ---
@@ -491,8 +492,8 @@ float4 PSAlphaBlendBindless( VS_OUT i ) : SV_TARGET
     const uint frameIndex = ( TransparencyFrameAdd & 0x7FFFFFFFu ) - 1u;   // 0 wraps to 0xFFFFFFFF = none
     const uint mode = ( TransparencyFrameAdd >> 31 ) ? TF_MODE_ADD : TF_MODE_BLEND;
     if ( mode == TF_MODE_BLEND ) a = BlendAlphaOverDark( a );
-    return float4( FinishTransparentColor( frameIndex, mode, i.clip.xy, i.wpos,
-        GSA_ToSrgb( max( rgb, 0.0 ) ), rgb, a ), a );
+    return float4( FinishTransparentColor( frameIndex, mode, i.clip.xyz, i.wpos,
+        GSA_ToSrgb( max( rgb, 0.0 ) ), rgb, a, smp ), a );
 }
 
 float4 PSDepthClipBindless( VS_DEPTH_OUT i MSAA_COVERAGE_OUT ) : SV_TARGET

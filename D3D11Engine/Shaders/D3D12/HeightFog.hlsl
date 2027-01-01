@@ -300,7 +300,8 @@ float4 FogTerms( float2 uv, out float3 ditherRef )
         Texture2D depthTex = GD_HEAP( HFC_DepthIndex );
         float3 vpos = VSPositionFromDepth( FOG_DEPTH( depthTex, uv ), uv );
         float3 wpos = mul( float4( vpos, 1 ), HF_InvView ).xyz;
-        float haze = max( fog.a, 0.06 );
+        // HF_pad2 = how far the volumetric light shows the lamps itself: then no floor, and half the glow
+        float haze = lerp( max( fog.a, 0.06 ), fog.a * 0.5, HF_pad2 );
         const float3 glow = DdgiFogLight( DdgiVolumeFromCB(), HF_CameraPosition, wpos, DdgiFlatAmbient(), SS_LinearClamp ) * ( DdgiIntensity * GiFogGlow * haze );
         rgb += glow;
         ditherRef += glow;

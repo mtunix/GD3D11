@@ -130,7 +130,9 @@ XRESULT D3D11LegacyDeferredShading::DrawPointlightLights(
 
         vob->DoAnimation();
 
-        plcb.PL_Color = float4( vob->GetLightColor() );
+        light->UpdateFire();
+        light->CalmColor();
+        plcb.PL_Color = light->GetLightColor();
         plcb.PL_Color.w = settings.PointLightSpecularScale( vob->IsStatic() );
         plcb.PL_WetCoatScale = settings.PointLightWetReflectionScale( vob->IsStatic() );
         plcb.PL_Range = vob->GetLightRange();
@@ -138,7 +140,7 @@ XRESULT D3D11LegacyDeferredShading::DrawPointlightLights(
             const bool leakingOutdoors = light->IsIndoorVob && !cameraIndoors;
             plcb.PL_Range *= leakingOutdoors ? kIndoorSeenFromOutsideScale : kUnshadowedStaticScale;
         }
-        plcb.Pl_PositionWorld = vob->GetPositionWorld();
+        plcb.Pl_PositionWorld = light->GetLightPosition();
         plcb.PL_FarField = float3( farFieldActive && light->FarFieldBaked ? 1.0f : 0.0f, farFieldNear, farFieldInvFade );
         plcb.PL_Outdoor = light->IsIndoorVob ? 0.0f : 1.0f;
         // The range the cube was baked with, so the depth compare uses the same far plane - the animated
@@ -148,18 +150,10 @@ XRESULT D3D11LegacyDeferredShading::DrawPointlightLights(
         float dist;
         XMStoreFloat( &dist, XMVector3Length( XMLoadFloat3( &plcb.Pl_PositionWorld ) - Engine::GAPI->GetCameraPositionXM() ) );
 
-        if ( dist + plcb.PL_Range <
-            settings.VisualFXDrawRadius ) {
-            float fadeEnd =
-                settings.VisualFXDrawRadius;
-
-            float fadeFactor = std::min(
-                1.0f,
-                std::max( 0.0f, ((fadeEnd - (dist + plcb.PL_Range)) / plcb.PL_Range) ) );
-            plcb.PL_Color.x *= fadeFactor;
-            plcb.PL_Color.y *= fadeFactor;
-            plcb.PL_Color.z *= fadeFactor;
-        }
+        const float fadeFactor = std::clamp( ( settings.VisualFXDrawRadius - ( dist + plcb.PL_Range ) ) / plcb.PL_Range, 0.0f, 1.0f );
+        plcb.PL_Color.x *= fadeFactor;
+        plcb.PL_Color.y *= fadeFactor;
+        plcb.PL_Color.z *= fadeFactor;
 
         float lightFactor = 1.2f;
 

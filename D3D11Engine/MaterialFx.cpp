@@ -9,6 +9,30 @@
 #include <atomic>
 
 namespace {
+    /** Lock-free "certainly not in the set" in front of a set of materials: a clear bit is a no, a set bit asks the set. */
+    class MaterialFilter {
+    public:
+        using Words = std::array<uint32_t, 512>;
+
+        static void Mark( Words& words, const zCMaterial* mat ) { const uint32_t b = Bit( mat ); words[b >> 5] |= 1u << ( b & 31 ); }
+
+        bool MayContain( const zCMaterial* mat ) const {
+            const uint32_t b = Bit( mat );
+            return ( m_Words[b >> 5].load( std::memory_order_acquire ) >> ( b & 31 ) ) & 1u;
+        }
+
+        /** Before the material enters the set. */
+        void Add( const zCMaterial* mat ) { const uint32_t b = Bit( mat ); m_Words[b >> 5].fetch_or( 1u << ( b & 31 ), std::memory_order_release ); }
+
+        /** Whole words at once, so a material of the old and the new set never reads as missing. */
+        void Replace( const Words& words ) { for ( size_t i = 0; i < words.size(); ++i ) m_Words[i].store( words[i], std::memory_order_release ); }
+
+    private:
+        static uint32_t Bit( const zCMaterial* mat ) { return ( static_cast<uint32_t>( reinterpret_cast<uintptr_t>( mat ) >> 2 ) * 2654435769u ) >> 18; }
+
+        std::array<std::atomic<uint32_t>, std::tuple_size_v<Words>> m_Words = {};
+    };
+
     std::mutex g_Mutex;
     std::array<zCMaterial*, MaterialFx::kMaxSlots> g_SlotMaterial = {};   // slot 0 = "none", never handed out
     std::unordered_map<zCMaterial*, uint32_t> g_MaterialSlot;
@@ -18,15 +42,18 @@ namespace {
     bool g_OverflowLogged = false;
     bool g_HasEnvObjects = false;
     std::unordered_set<zCMaterial*> g_ItemMaterials;   // AddItemMaterial
+    MaterialFilter g_ItemFilter;
+    uint32_t g_StaleItemBits = 0;   // item materials deleted since the filter was last rebuilt
 
     // Lock order: g_Mutex before g_BorderMutex
     std::mutex g_BorderMutex;
     std::unordered_set<zCMaterial*> g_WaveBorder;
-    std::atomic<bool> g_AnyWaveBorder = false;   // lock-free "no" for the per-draw checks of the usual world without borders
+    MaterialFilter g_WaveBorderFilter;
     std::vector<uint32_t> g_WorldWaveSources;
     uint32_t g_WorldWaveSourcesVersion = 0;
 
     bool IsItemMaterial( zCMaterial* mat ) {
+        if ( !g_ItemFilter.MayContain( mat ) ) return false;
         std::lock_guard lock( g_Mutex );
         return g_ItemMaterials.contains( mat );
     }
@@ -89,6 +116,7 @@ float MaterialFx::GetEnvStrength( zCMaterial* mat ) {
 void MaterialFx::AddItemMaterial( zCMaterial* mat ) {
     if ( !mat ) return;
     std::lock_guard lock( g_Mutex );
+    g_ItemFilter.Add( mat );
     g_ItemMaterials.insert( mat );
 }
 
@@ -149,9 +177,9 @@ bool MaterialFx::HasWaves( zCMaterial* mat ) {
 }
 
 bool MaterialFx::IsWaveBorder( zCMaterial* mat ) {
-    if ( !mat || !g_AnyWaveBorder.load( std::memory_order_acquire ) ) return false;
+    if ( !mat || !g_WaveBorderFilter.MayContain( mat ) ) return false;
     std::lock_guard lock( g_BorderMutex );
-    return mat && g_WaveBorder.contains( mat );
+    return g_WaveBorder.contains( mat );
 }
 
 bool MaterialFx::HasVertexMotion( zCMaterial* mat ) {
@@ -184,7 +212,9 @@ void MaterialFx::SetWorldWaveSources( const std::vector<zCMaterial*>& sources, c
         std::lock_guard lock( g_BorderMutex );
         g_WaveBorder.clear();
         g_WaveBorder.insert( border.begin(), border.end() );
-        g_AnyWaveBorder.store( !g_WaveBorder.empty(), std::memory_order_release );
+        MaterialFilter::Words words = {};
+        for ( zCMaterial* mat : border ) MaterialFilter::Mark( words, mat );
+        g_WaveBorderFilter.Replace( words );
     }
     g_WorldWaveSources = std::move( packed );
     ++g_WorldWaveSourcesVersion;
@@ -298,12 +328,16 @@ bool MaterialFx::FillTable( Entry* table, uint32_t& count, uint32_t envCubeSlot,
 void MaterialFx::OnMaterialDeleted( zCMaterial* mat ) {
     MaterialLayers::OnMaterialDeleted( mat );
     std::lock_guard lock( g_Mutex );
-    g_ItemMaterials.erase( mat );
+    if ( g_ItemMaterials.erase( mat ) && ++g_StaleItemBits >= 256 ) {
+        MaterialFilter::Words words = {};
+        for ( zCMaterial* item : g_ItemMaterials ) MaterialFilter::Mark( words, item );
+        g_ItemFilter.Replace( words );
+        g_StaleItemBits = 0;
+    }
     if ( auto it = g_MaterialSlot.find( mat ); it != g_MaterialSlot.end() ) {
         g_SlotMaterial[it->second] = nullptr;
         g_MaterialSlot.erase( it );
     }
     std::lock_guard borderLock( g_BorderMutex );
     g_WaveBorder.erase( mat );
-    g_AnyWaveBorder.store( !g_WaveBorder.empty(), std::memory_order_release );
 }

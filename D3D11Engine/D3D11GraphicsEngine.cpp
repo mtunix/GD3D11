@@ -10305,11 +10305,13 @@ void D3D11GraphicsEngine::OnVobBecameDynamic( zCVob* vob ) {
 }
 
 
-void D3D11GraphicsEngine::OnVobMoved( zCVob* vob ) {
+void D3D11GraphicsEngine::OnVobMoved( VobInfo* vi ) {
     // GothicAPI::OnVobMoved has already made it dynamic, so static cubes only need to drop an old bake of it;
     // the overlay draws it wherever it is now. Vobs added after load are dynamic too, hence no OnAddVob.
-    if ( ShadowMaps && !IsAttachedToNpc( vob ) ) {
-        ShadowMaps->GetPointSlots().InvalidateStaticForVobRemoved( vob );
+    // Static bakes take no dynamic vob, so after the first drop there is nothing left to find.
+    if ( ShadowMaps && !vi->LeftStaticCubes && !IsAttachedToNpc( vi->Vob ) ) {
+        ShadowMaps->GetPointSlots().InvalidateStaticForVobRemoved( vi->Vob );
+        vi->LeftStaticCubes = true;
     }
 }
 

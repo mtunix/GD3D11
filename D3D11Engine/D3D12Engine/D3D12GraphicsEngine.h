@@ -333,7 +333,7 @@ public:
     void OnAddVob(VobInfo* vi) override;
     XRESULT OnVobRemovedFromWorld( zCVob* vob ) override;
     void OnVobBecameDynamic( zCVob* vob ) override;
-    void OnVobMoved( zCVob* vob ) override;
+    void OnVobMoved( VobInfo* vi ) override;
     // EngineLifetime listeners (any thread): drop every cache entry keyed by the dying object's address before
     // it is freed - the VOB arena, attachment/skeletal arenas, GpuScene, ray tracing and VisPick.
     void OnMeshInfoDestroyed( MeshInfo* mesh );

@@ -427,7 +427,7 @@ public:
     /** A registered static-mesh vob's transform changed, after the move has been applied. Both the cache
         that baked it at its old position and any light it moved into range of need a re-bake. Fires per
         real move, so anything acting on it should coalesce to at most once per frame. */
-    virtual void OnVobMoved( zCVob* vob ) {}
+    virtual void OnVobMoved( VobInfo* vi ) {}
 
     // MeshInfo, SkeletalMeshInfo and MeshVisualInfo deaths reach backend caches through EngineLifetime
     // (Kind::MeshInfo, SkeletalMeshInfo, MeshVisualInfo): a backend that keeps their addresses subscribes.

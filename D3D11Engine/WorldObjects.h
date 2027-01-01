@@ -573,6 +573,8 @@ struct VobInfo : public BaseVobInfo {
     size_t MoveStartFrame = 0;
     bool   SettlePending = false;   // a movement episode ended without its settle being reported yet
     bool IsMoving( size_t now ) const { return LastMovedFrame && now - LastMovedFrame <= kMovingFrames; }
+    /** D3D11: no static point-light cube holds this vob since it left the BSP leaves (OnVobMoved). */
+    bool LeftStaticCubes = false;
 
     /** Set on plants floating on wave-animated water; the instance builders add its offset (ApplyWaterBob). */
     std::unique_ptr<VobWaterBob> WaterBob;

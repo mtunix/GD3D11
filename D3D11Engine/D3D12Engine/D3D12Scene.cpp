@@ -404,7 +404,8 @@ XRESULT D3D12GraphicsEngine::OnVobRemovedFromWorld( zCVob* vob ) {
 }
 
 
-void D3D12GraphicsEngine::OnVobMoved( zCVob* vob ) {
+void D3D12GraphicsEngine::OnVobMoved( VobInfo* vi ) {
+    zCVob* const vob = vi->Vob;
     // It left its leaf (GothicAPI::OnVobMoved), so DynamicallyAddedVobs draws it from now on, and a cube that
     // GPU-baked it where it stood has to let go.
     XMFLOAT4 baked;

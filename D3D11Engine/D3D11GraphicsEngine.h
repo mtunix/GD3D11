@@ -241,7 +241,7 @@ public:
     // World changes that can invalidate a point light's cached static shadow cube; all three resolve
     // through the shared PointLightSlotSelector, exactly as the D3D12 backend does.
     void OnVobBecameDynamic( zCVob* vob ) override;
-    void OnVobMoved( zCVob* vob ) override;
+    void OnVobMoved( VobInfo* vi ) override;
 
     /** Called when a key got pressed */
     XRESULT OnKeyDown( unsigned int key ) override;

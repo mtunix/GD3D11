@@ -2657,6 +2657,7 @@ void GothicAPI::OnVobMoved( zCVob* vob ) {
         if ( !vi->ParentBSPNodes.empty() ) {
             // Move vob into the dynamic list, if not already done
             MoveVobFromBspToDynamic( vi );
+            vi->LeftStaticCubes = false;
         }
 
         if ( !vi->IsMoving( FrameNumber ) ) vi->MoveStartFrame = FrameNumber;
@@ -2664,7 +2665,7 @@ void GothicAPI::OnVobMoved( zCVob* vob ) {
         vi->FarFieldColor = 0;   // baked at the old position: real lights only from now on
         vi->UpdateState();
         vi->UpdateEngineLight();   // a trap plate sinking into its pit goes dark, as in the DX7 renderer
-        Engine::GraphicsEngine->OnVobMoved( vob );
+        Engine::GraphicsEngine->OnVobMoved( vi );
         Engine::GAPI->GetRendererState().RendererInfo.FrameVobUpdates++;
     } else {
         auto sit = State->SkeletalVobMap.find( vob );

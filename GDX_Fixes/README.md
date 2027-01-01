@@ -86,7 +86,9 @@ the crash dump writer and the stack-reserve trim.
 - Every hook knows its target's original first bytes. If another hook already jumps from there, GDX_Fixes
   chains onto it with a warning; any other difference skips the fix.
   `MeshRaySSE` and `NearestWaypoint` skip even then, because they would bypass the other hook or feed it a short list.
-- `tools/gdx_fixes_verify.py` checks every address and original byte against game exes on disk.
+- Some fixes replace a whole function or loop by a port. They check a CRC-32 of all of it, so a change in the middle
+  skips the fix too.
+- `tools/gdx_fixes_verify.py` checks every address, original byte and CRC-32 against game exes on disk.
 - `tools/vdfs_stress/run.py` runs `VdfReadAhead` on a game's real `Vdfs32g.dll` without the game: random calls compared
   with the plain DLL, several threads on the same archives, speed against one global lock. Run it for a new vdfs32g.
 - `tools/gdx_fixes_overlap.py` lists the exe bytes GD3D11's `ddraw.dll` and GDX_Fixes patch or hook per game and

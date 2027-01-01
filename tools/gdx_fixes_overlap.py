@@ -1,7 +1,8 @@
 """Checks that ddraw.dll (D3D11Engine) and GDX_Fixes.dll never patch or hook the same bytes of the game exe.
 
 Collects, per game (G2 2.6 fix, G1 1.08k):
-- GDX_Fixes: every Code / BytePatch table entry in GDX_Fixes/Fixes/*.cpp (hook prologues, call sites, byte patches).
+- GDX_Fixes: every Code / BytePatch / CodeRange table entry in GDX_Fixes/Fixes/*.cpp (hook prologues, call sites,
+  byte patches, code replaced by a port).
 - ddraw: PatchAddr / PatchJMP / PatchCall sites, DetourAttach(Typed) targets (resolved through HookedFunctions.h and
   GothicMemoryLocations*.h), and raw VirtualProtect writes on a GothicMemoryLocations or literal address, after
   evaluating #if/#ifdef for that game's build define.
@@ -29,6 +30,8 @@ HOOK_BYTES = 5   # Detours writes a JMP rel32
 
 ARRAY = re.compile(r'constexpr\s+(Code|BytePatch)\s+k(\w+?)_(G1|G2)\[\]\s*=\s*\{(.*?)\n\s*\};', re.S)
 ENTRY = re.compile(r'\{\s*(0x[0-9A-Fa-f]+)\s*,\s*((?:"(?:\\x[0-9A-Fa-f]{2})*"(?:sv)?\s*)+)', re.S)
+RANGES = re.compile(r'constexpr\s+CodeRange\s+k(\w+?)_(G1|G2)\[\]\s*=\s*\{(.*?)\n\s*\};', re.S)
+RANGE = re.compile(r'\{\s*(0x[0-9A-Fa-f]+)\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*0x[0-9A-Fa-f]+\s*\}')
 HEXBYTES = re.compile(r'\\x([0-9A-Fa-f]{2})')
 
 
@@ -50,6 +53,8 @@ def gdx_sites():
                 if table.startswith(('Function', 'Hook', 'Detour')):
                     size = max(size, HOOK_BYTES)
                 sites[game].append((int(addr, 16), size, f'{fix} ({table})'))
+        for table, game, body in RANGES.findall(read(os.path.join(FIXES, name))):   # code that no longer runs
+            sites[game] += [(int(addr, 16), int(size, 16), f'{fix} ({table})') for addr, size in RANGE.findall(body)]
     return sites
 
 

@@ -78,6 +78,14 @@ namespace Gdx {
         std::string_view Bytes;
     };
 
+    /** Code of the unpatched exe that a fix replaces as a whole, with its CRC-32. The exe's code holds absolute
+        addresses, but Windows loads it at its preferred base, so the bytes are the ones on disk. */
+    struct CodeRange {
+        uintptr_t Address;
+        size_t Size;
+        uint32_t Crc;
+    };
+
     /** One byte patch: what the unpatched exe has there, and what we write. */
     struct BytePatch {
         uintptr_t Address;
@@ -95,6 +103,8 @@ namespace Gdx {
     void WriteBytes( uintptr_t address, const void* data, size_t size );
     /** Skip result naming the first address whose code is not the expected one, or Ok. */
     FixResult CheckCode( std::span<const Code> code );
+    /** The same for whole ranges: finds a patch anywhere in code that would no longer run. */
+    FixResult CheckRanges( std::span<const CodeRange> ranges );
     /** Writes all patches if every one finds its original (or our) bytes, else none. */
     FixResult ApplyBytePatches( std::span<const BytePatch> patches );
 

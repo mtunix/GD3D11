@@ -146,6 +146,20 @@ namespace Gdx {
         return FixResult::Ok();
     }
 
+    FixResult CheckRanges( std::span<const CodeRange> ranges ) {
+        for ( const CodeRange& range : ranges ) {
+            uint32_t crc = ~0u;
+            for ( size_t i = 0; i < range.Size; ++i ) {
+                crc ^= reinterpret_cast<const uint8_t*>( range.Address )[i];
+                for ( int bit = 0; bit < 8; ++bit ) crc = ( crc >> 1 ) ^ ( crc & 1 ? 0xEDB88320u : 0u );
+            }
+            if ( ~crc != range.Crc )
+                return FixResult::Skip( std::format( "code from 0x{:08X} to 0x{:08X} is not the original (another patch?)",
+                    range.Address, range.Address + range.Size - 1 ) );
+        }
+        return FixResult::Ok();
+    }
+
     FixResult ApplyBytePatches( std::span<const BytePatch> patches ) {
         for ( const BytePatch& p : patches ) {
             if ( p.Expected.size() != p.Replacement.size() )

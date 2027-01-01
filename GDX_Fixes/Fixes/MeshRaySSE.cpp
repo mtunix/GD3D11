@@ -34,6 +34,14 @@ namespace Gdx::Fixes {
             { 0x005A5CE0, "\x83\xEC\x24\x53\x89\x4C\x24\x0C\x8B\x4C\x24\x2C\x55\x8B\xEA\x8B\x45\x1C\x0F\xB7\x0C\x48"sv },
         };
 
+        // The loop is replaced as a whole
+        constexpr CodeRange kReplaced_G2[] = {
+            { 0x005C81A0, 0x1DE, 0xBBA90DC7 },
+        };
+        constexpr CodeRange kReplaced_G1[] = {
+            { 0x005A6290, 0x1DE, 0x1AAF62B1 },
+        };
+
         // The zTRACERAY_* flags the function looks at
         enum : int { WantNormal = 0x80, IgnoreTransparent = 0x100, TestWater = 0x200, TwoSided = 0x400, FirstHit = 0x1000 };
 
@@ -169,6 +177,7 @@ namespace Gdx::Fixes {
             const auto f = PerGame( game, kFunctions_G2, kFunctions_G1 );
             // Both must be the engine's: our plane test mirrors the second, and a hook on the first would be bypassed
             if ( FixResult check = CheckCode( f ); !check.Applied ) return check;
+            if ( FixResult check = CheckRanges( PerGame( game, kReplaced_G2, kReplaced_G1 ) ); !check.Applied ) return check;
             g_materialFlags = game == GameG2_26 ? 0x70 : 0x6C;
             g_materialAlphaFunc = game == GameG2_26 ? 0x74 : 0x70;
             g_traceRay = reinterpret_cast<TraceRayFn>( f[0].Address );

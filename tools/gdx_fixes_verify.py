@@ -5,6 +5,7 @@ Reads the tables in GDX_Fixes/Fixes/*.cpp and *.h: arrays named k<Name>_G2[] / k
 ({ address, "original bytes"sv }) or BytePatch ({ address, "original"sv, "replacement"sv }). For each exe given
 (or found under the usual install folders), identifies the game from the PE link timestamp + image size (as
 GdxCore.cpp does), maps each address to its file offset through the section headers and compares the bytes.
+Arrays of CodeRange ({ address, size, CRC-32 }) are checked by their checksum.
 Also checks that a BytePatch's two strings have the same length and that no two patches of one game overlap.
 
   python tools/gdx_fixes_verify.py [exe ...] [--markdown]
@@ -15,6 +16,7 @@ import glob
 import os
 import re
 import sys
+import zlib
 
 import pefile
 
@@ -23,6 +25,8 @@ GAMES = {(0x3F966D87, 0x752000): 'G2', (0x3CCE9C48, 0x66F000): 'G1'}   # GdxCore
 
 ARRAY = re.compile(r'constexpr\s+(Code|BytePatch)\s+k(\w+?)_(G1|G2)\[\]\s*=\s*\{(.*?)\n\s*\};', re.S)
 ENTRY = re.compile(r'\{\s*(0x[0-9A-Fa-f]+)\s*,\s*"((?:\\x[0-9A-Fa-f]{2})*)"sv(?:\s*,\s*"((?:\\x[0-9A-Fa-f]{2})*)"sv)?', re.S)
+RANGES = re.compile(r'constexpr\s+CodeRange\s+k(\w+?)_(G1|G2)\[\]\s*=\s*\{(.*?)\n\s*\};', re.S)
+RANGE = re.compile(r'\{\s*(0x[0-9A-Fa-f]+)\s*,\s*(0x[0-9A-Fa-f]+)\s*,\s*(0x[0-9A-Fa-f]+)\s*\}')
 
 
 def unescape(s):
@@ -41,6 +45,15 @@ def load_tables():
             for addr, expected, replacement in ENTRY.findall(body):
                 rows.append((fix, f'k{name}_{game}', game, int(addr, 16), unescape(expected),
                              unescape(replacement) if kind == 'BytePatch' else None))
+    return rows
+
+
+def load_ranges():
+    rows = []   # (fix, game, address, size, crc)
+    for path in sorted(glob.glob(os.path.join(ROOT, 'GDX_Fixes', 'Fixes', '*.cpp'))):
+        fix = os.path.splitext(os.path.basename(path))[0]
+        for _, game, body in RANGES.findall(open(path, encoding='utf-8').read()):
+            rows += [(fix, game, int(a, 16), int(n, 16), int(crc, 16)) for a, n, crc in RANGE.findall(body)]
     return rows
 
 
@@ -75,6 +88,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     markdown = '--markdown' in sys.argv
     rows = load_tables()
+    ranges = load_ranges()
     problems = 0
 
     for game in ('G1', 'G2'):
@@ -109,6 +123,14 @@ def main():
             if ok != 'ok':
                 problems += 1
             results.setdefault((fix, g, addr, expected), {})[label] = ok
+
+        for fix, g, addr, size, crc in ranges:
+            if g != game:
+                continue
+            data = read_va(pe, addr, size)
+            ok = 'ok' if data is not None and zlib.crc32(data) == crc else 'MISMATCH'
+            problems += ok != 'ok'
+            print(f'{fix:22} {g} 0x{addr:08X} {size} bytes, CRC-32 {crc:08X}: {ok}')
 
     if markdown:
         print('| Fix | Game | Address | Original bytes | ' + ' | '.join(columns) + ' |')

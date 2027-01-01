@@ -73,6 +73,7 @@ copy /y "$(OutDir)$(TargetName).pdb" "$(G1_SYSTEM_PATH)\$(TargetName).pdb"
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Fixes.h" />
+    <ClInclude Include="Fixes\FloatState.h" />
     <ClInclude Include="Fixes\NameLookup.h" />
     <ClInclude Include="Fixes\RayPlaneTest.h" />
     <ClInclude Include="Fixes\ResourceManager.h" />

@@ -41,7 +41,7 @@ SaveWriteBuffer=0
 | `ProgressThrottle` | G2, G1 | The loading bar is redrawn every 32 vobs instead of every 8 while a world loads or saves. |
 | `RemoveVobFromLeafs` | G2, G1 | Lights leave BSP leaf light lists by swap-with-last instead of shifting the rest. |
 | `RayPolyIntersectionSSE` | G2, G1 | Ray/polygon collision tests on SSE2 instead of x87, same hit/miss decisions. |
-| `MeshRaySSE` | G2, G1 | Rays against meshes (floor search, camera, character collision) test four triangle planes at once on SSE2 and leave only possible hits to the engine's own test; same results. `-GMESHRAYVERIFY` compares every ray. |
+| `MeshRaySSE` | G2, G1 | Rays against meshes (floor search, camera, character collision) test four triangle planes at once on SSE2 and then only the possible hits, with a port of the engine's test (Gothic 1: mostly that test itself); same results. `-GMESHRAYVERIFY` compares every ray. |
 | `BspRaySSE` | G2, G1 | Rays against the polygons of a BSP leaf (floor, camera, collision, line of sight) test four planes at once on SSE2 and leave only possible hits to the engine's own test; same results. `-GBSPRAYVERIFY` compares every leaf. |
 | `CollisionDebugText` | G2, G1 | The collision check of a moving vob no longer builds two debug strings that nobody reads (several heap allocations per moving vob and frame). |
 | `ReleaseVobLightRefsOnce` | G2, G1 | World disposal clears the vob light cache once instead of once per vob (30-50 ms per load). |
